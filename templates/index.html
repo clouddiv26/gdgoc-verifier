@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GDGoC PENS Auto Verifier</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <div class="pointer-events-none fixed inset-0 overflow-hidden">
+    <div class="absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-emerald-500/10 blur-3xl"></div>
+    <div class="absolute bottom-0 right-0 h-[320px] w-[420px] rounded-full bg-teal-500/10 blur-3xl"></div>
+  </div>
+
+  <main class="relative mx-auto flex min-h-screen max-w-6xl items-center px-6 py-12">
+    <div class="grid w-full items-center gap-12 lg:grid-cols-12">
+      <!-- Branding / Info Column -->
+      <section class="lg:col-span-6 space-y-6">
+        <div class="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-medium tracking-wide text-emerald-300">
+          <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+          GDGoC PENS • Cloud Deployment Challenge
+        </div>
+
+        <div class="flex items-center gap-5">
+          <img
+            src="/static/cloud-mascot.png"
+            alt="GDGoC Cloud Mascot"
+            onerror="this.style.display='none'"
+            class="h-24 w-24 shrink-0 rounded-2xl border border-slate-800 bg-slate-900/70 object-contain p-1.5 shadow-lg shadow-emerald-950/50"
+          />
+          <div>
+            <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl">
+              Auto <span class="text-emerald-400">Verifier</span>
+            </h1>
+            <p class="mt-2 text-base text-slate-400">
+              Instant automated validation for your Cloudflare-protected deployment.
+            </p>
+          </div>
+        </div>
+
+        <div class="grid gap-3 pt-2 sm:grid-cols-3">
+          <div class="rounded-xl border border-slate-800/80 bg-slate-900/60 p-4 backdrop-blur">
+            <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Check 01</div>
+            <div class="mt-1 text-sm font-medium text-white">HTTP 200 OK</div>
+            <p class="mt-1 text-xs text-slate-400">Site responds cleanly within 8 seconds.</p>
+          </div>
+          <div class="rounded-xl border border-slate-800/80 bg-slate-900/60 p-4 backdrop-blur">
+            <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Check 02</div>
+            <div class="mt-1 text-sm font-medium text-white">Cloudflare Edge</div>
+            <p class="mt-1 text-xs text-slate-400">Detects <code class="text-slate-300">cf-ray</code> or <code class="text-slate-300">cloudflare</code> server.</p>
+          </div>
+          <div class="rounded-xl border border-slate-800/80 bg-slate-900/60 p-4 backdrop-blur">
+            <div class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Check 03</div>
+            <div class="mt-1 text-sm font-medium text-white">Challenge Code</div>
+            <p class="mt-1 text-xs text-slate-400">Matches <code class="text-slate-300">GDG-XXXX</code> in HTML or <code class="text-slate-300">/api/status</code>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Auth Card Column -->
+      <section class="lg:col-span-6">
+        <div class="mx-auto w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-2xl shadow-black/40 backdrop-blur sm:p-8">
+          <!-- Tab Toggle -->
+          <div class="mb-6 grid grid-cols-2 rounded-xl border border-slate-800 bg-slate-950/70 p-1">
+            <button
+              type="button"
+              id="tab-login"
+              onclick="switchTab('login')"
+              class="rounded-lg py-2.5 text-sm font-semibold transition"
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              id="tab-register"
+              onclick="switchTab('register')"
+              class="rounded-lg py-2.5 text-sm font-semibold transition"
+            >
+              Register
+            </button>
+          </div>
+
+          {% if flash %}
+          <div class="mb-5 rounded-xl border px-4 py-3 text-sm {% if flash.kind == 'success' %}border-emerald-500/40 bg-emerald-500/10 text-emerald-200{% else %}border-rose-500/40 bg-rose-500/10 text-rose-200{% endif %}">
+            {{ flash.message }}
+          </div>
+          {% endif %}
+
+          <!-- Login Form -->
+          <form id="form-login" method="post" action="/auth/login" class="space-y-4">
+            <div>
+              <label for="login-identifier" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                Username or Email
+              </label>
+              <input
+                id="login-identifier"
+                name="identifier"
+                type="text"
+                required
+                autocomplete="username"
+                placeholder="you@example.com or username"
+                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div>
+              <label for="login-password" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                Password
+              </label>
+              <input
+                id="login-password"
+                name="password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="••••••••"
+                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <button
+              type="submit"
+              class="mt-2 w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.99]"
+            >
+              Sign in
+            </button>
+          </form>
+
+          <!-- Register Form -->
+          <form id="form-register" method="post" action="/auth/register" class="hidden space-y-4">
+            <div>
+              <label for="reg-fullname" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                Full Name
+              </label>
+              <input
+                id="reg-fullname"
+                name="full_name"
+                type="text"
+                placeholder="Budi Santoso"
+                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div>
+              <label for="reg-username" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                Username
+              </label>
+              <input
+                id="reg-username"
+                name="username"
+                type="text"
+                required
+                minlength="3"
+                autocomplete="username"
+                placeholder="budisantoso"
+                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div>
+              <label for="reg-email" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                Email
+              </label>
+              <input
+                id="reg-email"
+                name="email"
+                type="email"
+                required
+                autocomplete="email"
+                placeholder="budi@pens.ac.id"
+                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <div>
+              <label for="reg-password" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+                Password
+              </label>
+              <input
+                id="reg-password"
+                name="password"
+                type="password"
+                required
+                minlength="4"
+                autocomplete="new-password"
+                placeholder="Minimum 4 characters"
+                class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+              />
+            </div>
+
+            <button
+              type="submit"
+              class="mt-2 w-full rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.99]"
+            >
+              Create Account &amp; Get Code
+            </button>
+          </form>
+
+          <p class="mt-6 text-center text-xs text-slate-500">
+            Unique <span class="font-mono text-emerald-400">GDG-XXXX</span> challenge code is assigned upon registration.
+          </p>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    function switchTab(tab) {
+      const loginBtn = document.getElementById('tab-login');
+      const regBtn = document.getElementById('tab-register');
+      const loginForm = document.getElementById('form-login');
+      const regForm = document.getElementById('form-register');
+
+      const activeClasses = ['bg-emerald-500', 'text-slate-950', 'shadow'];
+      const inactiveClasses = ['text-slate-400', 'hover:text-white'];
+
+      if (tab === 'register') {
+        loginForm.classList.add('hidden');
+        regForm.classList.remove('hidden');
+        regBtn.classList.add(...activeClasses);
+        regBtn.classList.remove(...inactiveClasses);
+        loginBtn.classList.remove(...activeClasses);
+        loginBtn.classList.add(...inactiveClasses);
+      } else {
+        regForm.classList.add('hidden');
+        loginForm.classList.remove('hidden');
+        loginBtn.classList.add(...activeClasses);
+        loginBtn.classList.remove(...inactiveClasses);
+        regBtn.classList.remove(...activeClasses);
+        regBtn.classList.add(...inactiveClasses);
+      }
+    }
+
+    switchTab('{{ active_tab }}');
+  </script>
+</body>
+</html>

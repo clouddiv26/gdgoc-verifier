@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel • GDGoC PENS Auto Verifier</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Navbar -->
+  <header class="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-3.5">
+      <div class="flex items-center gap-3">
+        <img
+          src="/static/cloud-mascot.png"
+          alt="GDGoC Cloud Mascot"
+          onerror="this.style.display='none'"
+          class="h-10 w-10 rounded-xl border border-slate-800 bg-slate-900 object-contain p-0.5"
+        />
+        <div>
+          <div class="flex items-center gap-2 text-sm font-bold text-white">
+            GDGoC PENS <span class="text-emerald-400">Auto Verifier</span>
+            <span class="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+              Admin
+            </span>
+          </div>
+          <div class="text-xs text-slate-400">Backend: {{ db_mode }}</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <a
+          href="/dashboard"
+          class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+        >
+          Dashboard
+        </a>
+        <a
+          href="/admin/export"
+          class="rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+        >
+          Export CSV
+        </a>
+        <form method="post" action="/auth/logout">
+          <button
+            type="submit"
+            class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+          >
+            Logout
+          </button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-7xl space-y-6 px-6 py-8">
+    {% if flash %}
+    <div class="rounded-xl border px-4 py-3 text-sm {% if flash.kind == 'success' %}border-emerald-500/40 bg-emerald-500/10 text-emerald-200{% else %}border-rose-500/40 bg-rose-500/10 text-rose-200{% endif %}">
+      {{ flash.message }}
+    </div>
+    {% endif %}
+
+    <!-- Summary KPI Cards -->
+    <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+        <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Participants</div>
+        <div class="mt-2 text-3xl font-bold text-white">{{ stats.total_participants }}</div>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+        <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Submissions</div>
+        <div class="mt-2 text-3xl font-bold text-white">{{ stats.total_submissions }}</div>
+      </div>
+      <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-5">
+        <div class="text-xs font-medium uppercase tracking-wider text-emerald-400">Passed</div>
+        <div class="mt-2 text-3xl font-bold text-emerald-400">{{ stats.passed_count }}</div>
+        <div class="mt-1 text-xs text-slate-400">{{ stats.unique_passed }} unique user(s)</div>
+      </div>
+      <div class="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-5">
+        <div class="text-xs font-medium uppercase tracking-wider text-rose-400">Failed</div>
+        <div class="mt-2 text-3xl font-bold text-rose-400">{{ stats.failed_count }}</div>
+      </div>
+      <div class="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+        <div class="text-xs font-medium uppercase tracking-wider text-slate-400">Pass Rate</div>
+        <div class="mt-2 text-3xl font-bold text-emerald-300">{{ stats.pass_rate }}%</div>
+      </div>
+    </section>
+
+    <!-- Submissions Table -->
+    <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-6 py-4">
+        <h2 class="text-base font-semibold text-white">All Submissions</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <input
+            id="search-input"
+            type="text"
+            oninput="filterRows()"
+            placeholder="Search user, code, URL..."
+            class="w-56 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition focus:border-emerald-500"
+          />
+          <select
+            id="status-filter"
+            onchange="filterRows()"
+            class="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200 outline-none transition focus:border-emerald-500"
+          >
+            <option value="ALL">All Status</option>
+            <option value="PASSED">Passed Only</option>
+            <option value="FAILED">Failed Only</option>
+          </select>
+        </div>
+      </div>
+
+      {% if submissions %}
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-800 text-left text-sm">
+          <thead class="bg-slate-950/60 text-xs uppercase tracking-wider text-slate-400">
+            <tr>
+              <th class="px-5 py-3 font-medium">Participant</th>
+              <th class="px-5 py-3 font-medium">Code</th>
+              <th class="px-5 py-3 font-medium">Status</th>
+              <th class="px-5 py-3 font-medium">URLs</th>
+              <th class="px-5 py-3 font-medium">Checks</th>
+              <th class="px-5 py-3 font-medium">Notes</th>
+              <th class="px-5 py-3 font-medium">Checked At</th>
+            </tr>
+          </thead>
+          <tbody id="submissions-body" class="divide-y divide-slate-800/80">
+            {% for s in submissions %}
+            <tr
+              class="submission-row transition hover:bg-slate-800/40"
+              data-status="{{ s.status }}"
+              data-search="{{ (s.username ~ ' ' ~ s.full_name ~ ' ' ~ s.email ~ ' ' ~ s.challenge_code ~ ' ' ~ s.deployed_url)|lower }}"
+            >
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <div class="font-medium text-white">{{ s.full_name or s.username }}</div>
+                <div class="text-xs text-slate-400">@{{ s.username }} • {{ s.email }}</div>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <code class="rounded bg-slate-950 px-2 py-0.5 font-mono text-xs text-emerald-300">{{ s.challenge_code }}</code>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                {% if s.status == 'PASSED' %}
+                <span class="inline-flex rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                  PASSED
+                </span>
+                {% else %}
+                <span class="inline-flex rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300">
+                  FAILED
+                </span>
+                {% endif %}
+              </td>
+              <td class="px-5 py-3.5">
+                <a href="{{ s.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] truncate text-xs font-medium text-emerald-400 hover:underline">
+                  {{ s.deployed_url }}
+                </a>
+                {% if s.github_url %}
+                <a href="{{ s.github_url }}" target="_blank" rel="noopener noreferrer" class="mt-0.5 block max-w-[220px] truncate text-xs text-slate-400 hover:text-slate-200 hover:underline">
+                  {{ s.github_url }}
+                </a>
+                {% endif %}
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 text-xs">
+                <div class="flex gap-1.5">
+                  <span class="rounded px-2 py-0.5 {% if s.http_status == 200 %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}">
+                    {{ s.http_status if s.http_status is not none else 'ERR' }}
+                  </span>
+                  <span class="rounded px-2 py-0.5 {% if s.cloudflare_detected %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}">
+                    CF {{ '✓' if s.cloudflare_detected else '✗' }}
+                  </span>
+                  <span class="rounded px-2 py-0.5 {% if s.challenge_matched %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}">
+                    Code {{ '✓' if s.challenge_matched else '✗' }}
+                  </span>
+                </div>
+              </td>
+              <td class="max-w-xs px-5 py-3.5 text-xs text-slate-400">{{ s.notes }}</td>
+              <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-400">{{ s.checked_at|fmt_ts }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="px-6 py-12 text-center text-sm text-slate-400">
+        No participant submissions recorded yet.
+      </div>
+      {% endif %}
+    </section>
+  </main>
+
+  <script>
+    function filterRows() {
+      const q = document.getElementById('search-input').value.trim().toLowerCase();
+      const status = document.getElementById('status-filter').value;
+      const rows = document.querySelectorAll('.submission-row');
+      rows.forEach((row) => {
+        const matchStatus = status === 'ALL' || row.dataset.status === status;
+        const matchQuery = !q || row.dataset.search.includes(q);
+        row.style.display = matchStatus && matchQuery ? '' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>

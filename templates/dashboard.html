@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard • GDGoC PENS Auto Verifier</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Navbar -->
+  <header class="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-3.5">
+      <div class="flex items-center gap-3">
+        <img
+          src="/static/cloud-mascot.png"
+          alt="GDGoC Cloud Mascot"
+          onerror="this.style.display='none'"
+          class="h-10 w-10 rounded-xl border border-slate-800 bg-slate-900 object-contain p-0.5"
+        />
+        <div>
+          <div class="text-sm font-bold text-white">GDGoC PENS <span class="text-emerald-400">Auto Verifier</span></div>
+          <div class="text-xs text-slate-400">Participant Dashboard</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span class="hidden text-xs text-slate-400 sm:inline">
+          Signed in as <strong class="text-slate-200">{{ user.username }}</strong>
+        </span>
+        {% if user.is_admin %}
+        <a
+          href="/admin"
+          class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+        >
+          Admin Panel
+        </a>
+        {% endif %}
+        <form method="post" action="/auth/logout">
+          <button
+            type="submit"
+            class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-600 hover:text-white"
+          >
+            Logout
+          </button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl space-y-6 px-6 py-8">
+    {% if flash %}
+    <div class="rounded-xl border px-4 py-3 text-sm {% if flash.kind == 'success' %}border-emerald-500/40 bg-emerald-500/10 text-emerald-200{% else %}border-rose-500/40 bg-rose-500/10 text-rose-200{% endif %}">
+      {{ flash.message }}
+    </div>
+    {% endif %}
+
+    <!-- Top Grid: Challenge Code + Verification Form -->
+    <div class="grid gap-6 lg:grid-cols-12">
+      <!-- Challenge Code Card -->
+      <section class="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-5">
+        <div>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-emerald-400">Your Challenge Code</span>
+            {% if has_passed %}
+            <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+              Verified
+            </span>
+            {% else %}
+            <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-300">
+              Pending
+            </span>
+            {% endif %}
+          </div>
+
+          <div class="mt-4 flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-slate-950 px-4 py-4">
+            <code id="challenge-code" class="font-mono text-3xl font-bold tracking-widest text-emerald-400">
+              {{ user.challenge_code }}
+            </code>
+            <button
+              type="button"
+              onclick="copyCode()"
+              id="copy-btn"
+              class="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500 hover:text-emerald-300"
+            >
+              Copy
+            </button>
+          </div>
+
+          <p class="mt-4 text-sm leading-relaxed text-slate-400">
+            Include this code somewhere in your deployed site's HTML response or expose it from
+            <code class="rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-200">/api/status</code>,
+            and make sure your domain is proxied through Cloudflare.
+          </p>
+        </div>
+
+        <ul class="mt-6 space-y-2 border-t border-slate-800 pt-4 text-xs text-slate-400">
+          <li class="flex items-center gap-2">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            Returns HTTP <code class="text-slate-200">200 OK</code> within 8s
+          </li>
+          <li class="flex items-center gap-2">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            Includes <code class="text-slate-200">cf-ray</code> or <code class="text-slate-200">server: cloudflare</code>
+          </li>
+          <li class="flex items-center gap-2">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            Contains <code class="font-mono text-emerald-300">{{ user.challenge_code }}</code>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Submit Form Card -->
+      <section class="rounded-2xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-7">
+        <h2 class="text-lg font-semibold text-white">Submit Deployment for Verification</h2>
+        <p class="mt-1 text-sm text-slate-400">
+          We'll fetch your live URL and run all three checks automatically.
+        </p>
+
+        <form id="verify-form" method="post" action="/verify" class="mt-6 space-y-4">
+          <div>
+            <label for="deployed_url" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+              Deployed URL <span class="text-rose-400">*</span>
+            </label>
+            <input
+              id="deployed_url"
+              name="deployed_url"
+              type="url"
+              required
+              placeholder="https://your-app.your-domain.com"
+              class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+            />
+          </div>
+
+          <div>
+            <label for="github_url" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-slate-400">
+              GitHub Repository URL <span class="text-slate-500">(optional)</span>
+            </label>
+            <input
+              id="github_url"
+              name="github_url"
+              type="url"
+              placeholder="https://github.com/username/repository"
+              class="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+            />
+          </div>
+
+          <button
+            id="verify-btn"
+            type="submit"
+            class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            <svg id="verify-spinner" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="verify-btn-text">Verify Deployment</span>
+          </button>
+        </form>
+      </section>
+    </div>
+
+    <!-- Submission History -->
+    <section class="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70">
+      <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4">
+        <h2 class="text-base font-semibold text-white">Submission History</h2>
+        <span class="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+          {{ submissions|length }} total
+        </span>
+      </div>
+
+      {% if submissions %}
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-800 text-left text-sm">
+          <thead class="bg-slate-950/60 text-xs uppercase tracking-wider text-slate-400">
+            <tr>
+              <th class="px-6 py-3 font-medium">Status</th>
+              <th class="px-6 py-3 font-medium">URLs</th>
+              <th class="px-6 py-3 font-medium">Checks</th>
+              <th class="px-6 py-3 font-medium">Notes</th>
+              <th class="px-6 py-3 font-medium">Checked At</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-800/80">
+            {% for s in submissions %}
+            <tr class="transition hover:bg-slate-800/40">
+              <td class="whitespace-nowrap px-6 py-4">
+                {% if s.status == 'PASSED' %}
+                <span class="inline-flex rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
+                  PASSED
+                </span>
+                {% else %}
+                <span class="inline-flex rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300">
+                  FAILED
+                </span>
+                {% endif %}
+              </td>
+              <td class="px-6 py-4">
+                <a href="{{ s.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-xs truncate font-medium text-emerald-400 hover:underline">
+                  {{ s.deployed_url }}
+                </a>
+                {% if s.github_url %}
+                <a href="{{ s.github_url }}" target="_blank" rel="noopener noreferrer" class="mt-0.5 block max-w-xs truncate text-xs text-slate-400 hover:text-slate-200 hover:underline">
+                  {{ s.github_url }}
+                </a>
+                {% endif %}
+              </td>
+              <td class="whitespace-nowrap px-6 py-4 text-xs">
+                <div class="flex flex-wrap gap-1.5">
+                  <span class="rounded px-2 py-0.5 {% if s.http_status == 200 %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}">
+                    HTTP {{ s.http_status if s.http_status is not none else 'ERR' }}
+                  </span>
+                  <span class="rounded px-2 py-0.5 {% if s.cloudflare_detected %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}">
+                    CF {{ '✓' if s.cloudflare_detected else '✗' }}
+                  </span>
+                  <span class="rounded px-2 py-0.5 {% if s.challenge_matched %}bg-emerald-500/15 text-emerald-300{% else %}bg-rose-500/15 text-rose-300{% endif %}">
+                    Code {{ '✓' if s.challenge_matched else '✗' }}
+                  </span>
+                </div>
+              </td>
+              <td class="max-w-sm px-6 py-4 text-xs text-slate-400">{{ s.notes }}</td>
+              <td class="whitespace-nowrap px-6 py-4 font-mono text-xs text-slate-400">{{ s.checked_at|fmt_ts }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="px-6 py-12 text-center">
+        <p class="text-sm text-slate-400">No submissions yet. Deploy your app and submit your URL above!</p>
+      </div>
+      {% endif %}
+    </section>
+  </main>
+
+  <script>
+    function copyCode() {
+      const code = document.getElementById('challenge-code').textContent.trim();
+      const btn = document.getElementById('copy-btn');
+      navigator.clipboard.writeText(code).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      });
+    }
+
+    document.getElementById('verify-form').addEventListener('submit', function () {
+      const btn = document.getElementById('verify-btn');
+      document.getElementById('verify-spinner').classList.remove('hidden');
+      document.getElementById('verify-btn-text').textContent = 'Checking deployment...';
+      btn.disabled = true;
+    });
+  </script>
+</body>
+</html>
