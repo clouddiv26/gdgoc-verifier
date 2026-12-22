@@ -288,7 +288,7 @@ def _seed_default_lab(cur) -> None:
             (
                 "Pastikan server lokal dan tunnel kamu aktif sehingga URL publik dapat diakses dari internet.\n\n"
                 "Kamu bisa mengeceknya sendiri melalui terminal:\n"
-                "```\ncurl -I https://namamu.eepiswlan.ai.id\n```\n"
+                "```\ncurl -I [https://namamu.eepiswlan.ai.id](https://namamu.eepiswlan.ai.id)\n```\n"
                 "Verifier akan mengirim request HTTP ke URL yang kamu simpan dan memastikan statusnya **`200 OK`**."
             ),
             "http_200",
@@ -483,7 +483,6 @@ def init_db() -> None:
             cur.execute(create_progress)
             cur.execute(create_submissions)
 
-            # Safe migrations for pre-existing databases
             user_cols = _get_table_columns(cur, "users")
             _user_has_username_col = "username" in user_cols
             _user_has_full_name_col = "full_name" in user_cols
@@ -519,7 +518,6 @@ def init_db() -> None:
                 else:
                     cur.execute("ALTER TABLE submissions ADD COLUMN step_id INTEGER")
 
-            # Seed default admin
             admin_email = ADMIN_USERNAME.lower()
             if _user_has_username_col:
                 cur.execute(
@@ -618,15 +616,12 @@ def format_timestamp(value: Any) -> str:
 
 
 def _format_inline_md(escaped: str) -> str:
-    # Inline code
     escaped = re.sub(
         r"`([^`]+)`",
         r'<code class="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] font-medium text-emerald-800">\1</code>',
         escaped,
     )
-    # Bold
     escaped = re.sub(r"\*\*([^*]+)\*\*", r'<strong class="font-bold text-slate-900">\1</strong>', escaped)
-    # Auto-link URLs
     escaped = re.sub(
         r"(https?://[^\s<)]+)",
         r'<a href="\1" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-700 underline decoration-emerald-300 underline-offset-2 hover:text-emerald-800">\1</a>',
@@ -636,7 +631,6 @@ def _format_inline_md(escaped: str) -> str:
 
 
 def render_md_filter(value: str | None) -> Markup:
-    """Safely render lightweight Markdown (fenced code blocks, lists, inline code, bold, URLs)."""
     if not value:
         return Markup("")
     text = value.replace("\r\n", "\n")
@@ -1320,7 +1314,6 @@ async def lab_detail(request: Request, lab_id: int, step: int | None = None):
     progress_pct = round((completed_count / total_steps) * 100) if total_steps else 0
     all_passed = total_steps > 0 and completed_count == total_steps
 
-    # Pick initial active step
     active_step_id = None
     if step and any(int(s["id"]) == step for s in steps):
         active_step_id = step
@@ -1447,7 +1440,7 @@ async def check_lab_step(request: Request, lab_id: int, step_id: int):
 
 
 @app.get("/admin", response_class=HTMLResponse)
-async def admin_panel(request: Request, tab: str = "overview", lab_id: str | None = None):
+async def admin_panel(request: Request, tab: str = "overview", lab_id: int | None = None):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/", status_code=303)
@@ -1550,15 +1543,14 @@ async def admin_panel(request: Request, tab: str = "overview", lab_id: str | Non
             )
             history = rows_to_dicts(cur.fetchall())
 
-    selected_lab_id: int | None = None
-    if lab_id and lab_id.isdigit():
-        parsed_lab_id = int(lab_id)
-        if any(int(l["id"]) == parsed_lab_id for l in labs):
-            selected_lab_id = parsed_lab_id
-    elif lab_id != "new" and labs:
-        selected_lab_id = int(labs[0]["id"])
-    if selected_lab_id is None and lab_id != "new" and labs:
-        selected_lab_id = int(labs[0]["id"])
+    selected_lab_id = 0
+    if labs:
+        if lab_id is not None and any(int(l["id"]) == lab_id for l in labs):
+            selected_lab_id = lab_id
+        elif lab_id == 0:
+            selected_lab_id = 0
+        else:
+            selected_lab_id = int(labs[0]["id"])
 
     return templates.TemplateResponse(
         request=request,
@@ -1599,7 +1591,7 @@ async def admin_create_lab(
     clean_title = title.strip()
     if not clean_title:
         set_flash(request, "error", "Lab title is required.")
-        return RedirectResponse(url="/admin?tab=labs", status_code=303)
+        return RedirectResponse(url="/admin?tab=labs&lab_id=0", status_code=303)
 
     clean_diff = difficulty if difficulty in VALID_DIFFICULTIES else "Beginner"
     clean_dur = max(5, min(600, int(duration_minutes or 45)))
@@ -1667,15 +1659,14 @@ async def admin_edit_lab(
             cur.execute(
                 f"""
                 UPDATE labs
-                SET title = {PH}, description = {PH}, difficulty = {PH},
-                    duration_minutes = {PH}, is_published = {PH}
+                SET title = {PH}, description = {PH}, difficulty = {PH}, duration_minutes = {PH}, is_published = {PH}
                 WHERE id = {PH}
                 """,
                 (clean_title, description.strip(), clean_diff, clean_dur, pub_val, lab_id),
             )
         conn.commit()
 
-    set_flash(request, "success", f"Lab '{clean_title}' updated.")
+    set_flash(request, "success", f"Lab '{clean_title}' berhasil diperbarui.")
     return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
@@ -1709,7 +1700,6 @@ async def admin_delete_lab(request: Request, lab_id: int):
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
-            # Explicitly remove child rows for full safety on both PostgreSQL and SQLite
             cur.execute(f"UPDATE submissions SET lab_id = NULL, step_id = NULL WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"DELETE FROM step_progress WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"DELETE FROM lab_steps WHERE lab_id = {PH}", (lab_id,))
@@ -1815,7 +1805,7 @@ async def admin_edit_step(
             )
         conn.commit()
 
-    set_flash(request, "success", f"Step '{clean_title}' updated.")
+    set_flash(request, "success", f"Langkah '{clean_title}' berhasil diperbarui.")
     return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
