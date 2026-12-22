@@ -1579,7 +1579,7 @@ async def admin_create_lab(
     description: str = Form(""),
     difficulty: str = Form("Beginner"),
     duration_minutes: int = Form(45),
-    is_published: str = Form("1"),
+    is_published: str = Form(""),
 ):
     user = get_current_user(request)
     if not user or not user["is_admin"]:
@@ -1592,7 +1592,7 @@ async def admin_create_lab(
 
     clean_diff = difficulty if difficulty in VALID_DIFFICULTIES else "Beginner"
     clean_dur = max(5, min(600, int(duration_minutes or 45)))
-    pub_bool = is_published in ("1", "true", "on", "yes")
+    pub_bool = is_published.strip().lower() in ("1", "true", "on", "yes")
     pub_val: Any = pub_bool if USE_POSTGRES else int(pub_bool)
 
     with get_conn() as conn:
@@ -1607,10 +1607,12 @@ async def admin_create_lab(
             )
         conn.commit()
 
-    set_flash(request, "success", f"Lab '{clean_title}' created.")
+    state_label = "Published" if pub_bool else "Draft"
+    set_flash(request, "success", f"Lab '{clean_title}' created as {state_label} (slug: {slug}).")
     return RedirectResponse(url="/admin?tab=labs", status_code=303)
 
 
+@app.post("/admin/labs/{lab_id}/toggle-publish")
 @app.post("/admin/labs/{lab_id}/toggle")
 async def admin_toggle_lab(request: Request, lab_id: int):
     user = get_current_user(request)
@@ -1628,7 +1630,7 @@ async def admin_toggle_lab(request: Request, lab_id: int):
             cur.execute(f"UPDATE labs SET is_published = {PH} WHERE id = {PH}", (new_val, lab_id))
         conn.commit()
 
-    set_flash(request, "success", f"Lab '{lab['title']}' is now {'published' if new_state else 'hidden'}.")
+    set_flash(request, "success", f"Lab '{lab['title']}' is now {'Published' if new_state else 'Draft (hidden)'}.")
     return RedirectResponse(url="/admin?tab=labs", status_code=303)
 
 
@@ -1640,10 +1642,14 @@ async def admin_delete_lab(request: Request, lab_id: int):
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
+            # Explicitly remove child rows for full safety on both PostgreSQL and SQLite
+            cur.execute(f"UPDATE submissions SET lab_id = NULL, step_id = NULL WHERE lab_id = {PH}", (lab_id,))
+            cur.execute(f"DELETE FROM step_progress WHERE lab_id = {PH}", (lab_id,))
+            cur.execute(f"DELETE FROM lab_steps WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"DELETE FROM labs WHERE id = {PH}", (lab_id,))
         conn.commit()
 
-    set_flash(request, "success", "Lab deleted.")
+    set_flash(request, "success", "Lab along with its steps and progress records has been deleted.")
     return RedirectResponse(url="/admin?tab=labs", status_code=303)
 
 
@@ -1697,6 +1703,8 @@ async def admin_delete_step(request: Request, lab_id: int, step_id: int):
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
+            cur.execute(f"UPDATE submissions SET step_id = NULL WHERE step_id = {PH}", (step_id,))
+            cur.execute(f"DELETE FROM step_progress WHERE step_id = {PH} AND lab_id = {PH}", (step_id, lab_id))
             cur.execute(f"DELETE FROM lab_steps WHERE id = {PH} AND lab_id = {PH}", (step_id, lab_id))
         conn.commit()
 

@@ -253,32 +253,44 @@
     <section id="apanel-labs" class="admin-panel hidden space-y-6">
       <!-- Create New Lab Card -->
       <div class="soft-card rounded-3xl border border-slate-200 bg-white p-6">
-        <h2 class="text-lg font-extrabold text-slate-900">Buat Lab Baru</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Tambahkan lab hands-on baru lalu isi step verifikasinya di bawah.</p>
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900">Buat Lab Baru</h2>
+            <p class="mt-0.5 text-xs text-slate-500">Slug URL dibuat otomatis dari judul. Simpan sebagai <strong>Draft</strong> dulu jika masih menyusun langkah.</p>
+          </div>
+          <span class="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-semibold text-emerald-700">
+            Lab Builder
+          </span>
+        </div>
 
         <form method="post" action="/admin/labs" class="mt-5 grid gap-4 md:grid-cols-12">
           <div class="md:col-span-6">
-            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Judul Lab *</label>
-            <input name="title" type="text" required placeholder="Study Jam #2: Docker & Cloud Run" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:bg-white" />
+            <label for="new-lab-title" class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Judul Lab <span class="text-rose-500">*</span></label>
+            <input id="new-lab-title" name="title" type="text" required placeholder="Study Jam #2: Docker & Containerization" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10" />
           </div>
           <div class="md:col-span-3">
-            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Difficulty</label>
-            <select name="difficulty" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:bg-white">
+            <label for="new-lab-diff" class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Difficulty</label>
+            <select id="new-lab-diff" name="difficulty" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:bg-white">
               <option value="Beginner">Beginner</option>
               <option value="Intermediate">Intermediate</option>
               <option value="Advanced">Advanced</option>
             </select>
           </div>
           <div class="md:col-span-3">
-            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Durasi (menit)</label>
-            <input name="duration_minutes" type="number" min="5" max="600" value="45" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-emerald-500 focus:bg-white" />
+            <label for="new-lab-dur" class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Durasi (menit)</label>
+            <input id="new-lab-dur" name="duration_minutes" type="number" min="5" max="600" value="45" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-emerald-500 focus:bg-white" />
           </div>
-          <div class="md:col-span-9">
-            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Deskripsi</label>
-            <input name="description" type="text" placeholder="Ringkasan singkat materi & tujuan lab..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:bg-white" />
+          <div class="md:col-span-12">
+            <label for="new-lab-desc" class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Deskripsi Singkat</label>
+            <textarea id="new-lab-desc" name="description" rows="2" placeholder="Ringkasan singkat yang ditampilkan di kartu lab peserta..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"></textarea>
           </div>
-          <div class="flex items-end md:col-span-3">
-            <button type="submit" class="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4 md:col-span-12">
+            <label class="inline-flex cursor-pointer items-center gap-2.5 select-none">
+              <input type="checkbox" name="is_published" value="1" checked class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+              <span class="text-sm font-semibold text-slate-700">Langsung Publish ke Dashboard Peserta</span>
+              <span class="text-xs text-slate-400">(hilangkan centang untuk simpan sebagai Draft)</span>
+            </label>
+            <button type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 active:scale-[0.98]">
               + Create Lab
             </button>
           </div>
@@ -286,32 +298,42 @@
       </div>
 
       <!-- Existing Labs + Steps Builder -->
+      {% if labs %}
       {% for lab in labs %}
       <div class="soft-card overflow-hidden rounded-3xl border border-slate-200 bg-white">
         <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 bg-slate-50/70 px-6 py-4">
-          <div class="max-w-2xl">
+          <div class="min-w-0 max-w-2xl">
             <div class="flex flex-wrap items-center gap-2">
               <h3 class="text-base font-extrabold text-slate-900">{{ lab.title }}</h3>
-              <span class="rounded-full border px-2 py-0.5 text-[10px] font-bold {% if lab.is_published %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-slate-300 bg-slate-100 text-slate-600{% endif %}">
-                {{ 'Published' if lab.is_published else 'Hidden' }}
+              <span class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold {% if lab.is_published %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-amber-200 bg-amber-50 text-amber-800{% endif %}">
+                {{ 'Published' if lab.is_published else 'Draft' }}
               </span>
-              <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600">{{ lab.difficulty }}</span>
-              <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] text-slate-600">{{ lab.duration_minutes }} min • {{ lab.total_points }} pts</span>
+              <span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">{{ lab.difficulty }}</span>
+              <span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[10px] text-slate-600">{{ lab.duration_minutes }} min • {{ lab.steps|length }} step • {{ lab.total_points }} pts</span>
             </div>
-            <p class="mt-1 text-xs text-slate-500">{{ lab.description }}</p>
+            <p class="mt-1 text-xs text-slate-500">{{ lab.description or 'Tidak ada deskripsi.' }}</p>
+            <div class="mt-1 font-mono text-[11px] text-slate-400">slug: {{ lab.slug }}</div>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <a href="/labs/{{ lab.id }}" class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-              Preview ↗
+            <a
+              href="/labs/{{ lab.id }}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+            >
+              Preview Lab ↗
             </a>
-            <form method="post" action="/admin/labs/{{ lab.id }}/toggle">
-              <button type="submit" class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
-                {{ 'Hide' if lab.is_published else 'Publish' }}
+            <form method="post" action="/admin/labs/{{ lab.id }}/toggle-publish">
+              <button
+                type="submit"
+                class="rounded-full border px-3 py-1.5 text-xs font-semibold transition {% if lab.is_published %}border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100{% else %}border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100{% endif %}"
+              >
+                {{ 'Set to Draft' if lab.is_published else 'Publish Lab' }}
               </button>
             </form>
-            <form method="post" action="/admin/labs/{{ lab.id }}/delete" onsubmit="return confirm('Hapus lab ini beserta semua step-nya?');">
-              <button type="submit" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+            <form method="post" action="/admin/labs/{{ lab.id }}/delete" data-lab-title="{{ lab.title }}" onsubmit="return confirm('Hapus lab &quot;' + this.dataset.labTitle + '&quot; beserta seluruh langkah dan progres peserta?');">
+              <button type="submit" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
                 Delete Lab
               </button>
             </form>
@@ -321,75 +343,104 @@
         <div class="p-6 space-y-5">
           <!-- Step List -->
           {% if lab.steps %}
-          <div class="space-y-2.5">
-            {% for st in lab.steps %}
-            <div class="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4">
-              <div class="flex items-start gap-3">
-                <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 font-mono text-xs font-bold text-white">
-                  {{ st.step_order }}
-                </span>
-                <div>
-                  <div class="text-sm font-bold text-slate-900">{{ st.title }}</div>
-                  <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span class="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-700">{{ st.check_type }}</span>
-                    {% if st.check_target %}
-                    <span class="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-600">target: {{ st.check_target }}</span>
+          <details open class="space-y-2.5">
+            <summary class="cursor-pointer select-none text-xs font-bold uppercase tracking-wider text-slate-500">
+              Daftar Langkah ({{ lab.steps|length }})
+            </summary>
+            <div class="mt-3 space-y-2.5">
+              {% for st in lab.steps %}
+              <div class="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 transition hover:border-slate-300">
+                <div class="flex min-w-0 flex-1 items-start gap-3">
+                  <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 font-mono text-xs font-bold text-white">
+                    {{ st.step_order }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="text-sm font-bold text-slate-900">{{ st.title }}</div>
+                    <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span class="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-700">{{ st.check_type }}</span>
+                      {% if st.check_target %}
+                      <span class="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-600">target: {{ st.check_target }}</span>
+                      {% endif %}
+                      <span class="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono font-semibold text-amber-800">{{ st.points }} pts</span>
+                    </div>
+                    {% if st.instructions %}
+                    <p class="mt-2 line-clamp-2 whitespace-pre-line text-xs text-slate-500">{{ st.instructions }}</p>
                     {% endif %}
-                    <span class="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono font-semibold text-amber-800">{{ st.points }} pts</span>
                   </div>
                 </div>
+                <form method="post" action="/admin/labs/{{ lab.id }}/steps/{{ st.id }}/delete" onsubmit="return confirm('Hapus langkah ini dan progres terkait?');">
+                  <button type="submit" class="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50">
+                    Delete
+                  </button>
+                </form>
               </div>
-              <form method="post" action="/admin/labs/{{ lab.id }}/steps/{{ st.id }}/delete" onsubmit="return confirm('Hapus step ini?');">
-                <button type="submit" class="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">
-                  Delete
-                </button>
-              </form>
+              {% endfor %}
             </div>
-            {% endfor %}
-          </div>
+          </details>
           {% else %}
-          <p class="text-xs text-slate-400">Belum ada step verifikasi pada lab ini.</p>
+          <p class="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+            Belum ada langkah verifikasi pada lab ini. Tambahkan langkah pertama di bawah!
+          </p>
           {% endif %}
 
-          <!-- Add Step Form -->
-          <details class="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4">
-            <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-emerald-800">
-              + Tambah Step Verifikasi
+          <!-- Inline Add Step Form -->
+          {% set next_order = (lab.steps[-1].step_order + 1) if lab.steps else 1 %}
+          <details class="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4" {% if not lab.steps %}open{% endif %}>
+            <summary class="cursor-pointer select-none text-xs font-bold uppercase tracking-wider text-emerald-800">
+              + Tambah Langkah Baru
             </summary>
-            <form method="post" action="/admin/labs/{{ lab.id }}/steps" class="mt-4 grid gap-3 md:grid-cols-12">
+            <form method="post" action="/admin/labs/{{ lab.id }}/steps" class="mt-4 grid gap-3.5 md:grid-cols-12">
               <div class="md:col-span-2">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Order</label>
-                <input name="step_order" type="number" min="1" value="{{ (lab.steps|length) + 1 }}" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Urutan</label>
+                <input name="step_order" type="number" min="1" value="{{ next_order }}" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500" />
               </div>
-              <div class="md:col-span-6">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Step *</label>
-                <input name="title" type="text" required placeholder="Cek endpoint /api/health" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" />
+              <div class="md:col-span-8">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Langkah <span class="text-rose-500">*</span></label>
+                <input name="title" type="text" required placeholder="Cek Endpoint /api/health" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500" />
               </div>
               <div class="md:col-span-2">
                 <label class="mb-1 block text-[11px] font-bold text-slate-600">Points</label>
-                <input name="points" type="number" min="1" max="1000" value="10" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
+                <input name="points" type="number" min="1" max="1000" value="10" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500" />
               </div>
-              <div class="md:col-span-2">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Check Type</label>
-                <select name="check_type" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
-                  <option value="manual_confirm">manual_confirm</option>
-                  <option value="http_200">http_200</option>
-                  <option value="cf_header">cf_header</option>
-                  <option value="challenge_code">challenge_code</option>
-                  <option value="url_contains">url_contains</option>
+              <div class="md:col-span-6">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Tipe Verifikasi (`check_type`)</label>
+                <select
+                  name="check_type"
+                  onchange="updateCheckTargetHint(this, 'target-input-{{ lab.id }}', 'target-hint-{{ lab.id }}')"
+                  class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-emerald-500"
+                >
+                  <option value="manual_confirm">manual_confirm — Peserta centang/konfirmasi manual</option>
+                  <option value="http_200">http_200 — Cek URL merespons HTTP 200 OK</option>
+                  <option value="cf_header">cf_header — Cek header Cloudflare (cf-ray / server: cloudflare)</option>
+                  <option value="challenge_code">challenge_code — Cek kode GDG-XXXX di HTML atau /api/status</option>
+                  <option value="url_contains">url_contains — Cek halaman mengandung teks/endpoint tertentu</option>
                 </select>
               </div>
-              <div class="md:col-span-4">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Check Target (optional)</label>
-                <input name="check_target" type="text" placeholder="/api/status atau /api/status|ok" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
+              <div class="md:col-span-6">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Check Target <span class="font-normal text-slate-400">(opsional)</span></label>
+                <input
+                  id="target-input-{{ lab.id }}"
+                  name="check_target"
+                  type="text"
+                  placeholder="Opsional: kosongkan untuk konfirmasi manual"
+                  class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500"
+                />
+                <p id="target-hint-{{ lab.id }}" class="mt-1 text-[10px] text-slate-500">
+                  Peserta cukup memastikan Deployed URL sudah tersimpan lalu klik Check my progress.
+                </p>
               </div>
-              <div class="md:col-span-8">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Instruksi (Markdown ringan)</label>
-                <textarea name="instructions" rows="2" placeholder="Tuliskan langkah yang harus dilakukan peserta..." class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"></textarea>
+              <div class="md:col-span-12">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Instruksi &amp; Cuplikan Kode (Markdown ringan)</label>
+                <textarea
+                  name="instructions"
+                  rows="3"
+                  placeholder="Tuliskan panduan langkah demi langkah. Gunakan ``` untuk blok kode dan `teks` untuk inline code."
+                  class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500"
+                ></textarea>
               </div>
               <div class="md:col-span-12 flex justify-end">
-                <button type="submit" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700">
-                  Save Step
+                <button type="submit" class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700">
+                  + Tambah Langkah
                 </button>
               </div>
             </form>
@@ -397,6 +448,11 @@
         </div>
       </div>
       {% endfor %}
+      {% else %}
+      <div class="soft-card rounded-3xl border border-slate-200 bg-white px-6 py-12 text-center text-sm text-slate-500">
+        Belum ada lab yang dibuat. Gunakan form <strong>Buat Lab Baru</strong> di atas!
+      </div>
+      {% endif %}
     </section>
 
     <!-- TAB 3: Riwayat Verifikasi -->
@@ -518,6 +574,37 @@
         const matchQ = !q || row.dataset.search.includes(q);
         row.style.display = matchStatus && matchQ ? '' : 'none';
       });
+    }
+
+    function updateCheckTargetHint(selectEl, inputId, hintId) {
+      const input = document.getElementById(inputId);
+      const hint = document.getElementById(hintId);
+      if (!input || !hint) return;
+      const guides = {
+        manual_confirm: {
+          placeholder: 'Opsional: kosongkan untuk konfirmasi manual',
+          hint: 'Peserta cukup memastikan Deployed URL sudah tersimpan lalu klik Check my progress.',
+        },
+        http_200: {
+          placeholder: 'Opsional: / atau /api/health',
+          hint: 'Kosongkan untuk mengecek URL utama, atau isi path seperti /api/health.',
+        },
+        cf_header: {
+          placeholder: 'Opsional (cek header di URL utama)',
+          hint: 'Mengecek header cf-ray atau server: cloudflare pada response.',
+        },
+        challenge_code: {
+          placeholder: 'Default: /api/status',
+          hint: 'Mengecek kode GDG-XXXX peserta di HTML utama, lalu fallback ke path ini.',
+        },
+        url_contains: {
+          placeholder: 'keyword atau /path|keyword (mis. /api/health|ok)',
+          hint: 'Format: "kata_kunci" (di halaman utama) atau "/path|kata_kunci".',
+        },
+      };
+      const cfg = guides[selectEl.value] || guides.manual_confirm;
+      input.placeholder = cfg.placeholder;
+      hint.textContent = cfg.hint;
     }
 
     switchAdminTab('{{ active_tab }}');
