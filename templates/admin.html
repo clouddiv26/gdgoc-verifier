@@ -46,9 +46,6 @@
         <span class="text-base font-extrabold tracking-tight text-slate-900">
           GDGoC PENS <span class="text-emerald-600">Verifier</span>
         </span>
-        <span class="hidden rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 sm:inline-flex">
-          Study Jam #1
-        </span>
         <span class="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
           Admin Panel
         </span>
@@ -56,21 +53,10 @@
 
       <div class="flex items-center gap-2 sm:gap-2.5">
         <a
-          href="https://free-tunnels.eepiswlan.ai.id"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="hidden items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 md:inline-flex"
-        >
-          Free Tunnels
-          <svg class="h-3 w-3 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M7 17L17 7M7 7h10v10" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </a>
-        <a
           href="/dashboard"
           class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
         >
-          Dashboard
+          Lab Catalog
         </a>
         <a
           href="/admin/export"
@@ -101,74 +87,331 @@
     </div>
     {% endif %}
 
-    <!-- Page Subheader -->
+    <!-- Page Title -->
     <div class="flex flex-wrap items-end justify-between gap-2">
       <div>
         <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">Admin Dashboard</h1>
         <p class="mt-0.5 text-sm text-slate-500">
-          Monitor participant verifications and export Study Jam #1 results.
+          Kelola lab hands-on, pantau progres peserta, dan unduh laporan verifikasi.
         </p>
       </div>
-      <span class="rounded-full border border-slate-200 bg-white px-3 py-1 font-mono text-[11px] font-medium text-slate-600 shadow-sm">
-        DB: {{ db_mode }}
-      </span>
+      <div class="flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-600">
+        <span class="rounded-full border border-slate-200 bg-white px-3 py-1 font-mono shadow-sm">DB: {{ db_mode }}</span>
+        <span class="rounded-full border px-3 py-1 shadow-sm {% if google_oauth_enabled %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-amber-200 bg-amber-50 text-amber-800{% endif %}">
+          Google OAuth: {{ 'Active' if google_oauth_enabled else 'Not set' }}
+        </span>
+      </div>
     </div>
 
-    <!-- 3 Clean Metric Cards -->
-    <section class="grid gap-4 sm:grid-cols-3">
-      <div class="soft-card rounded-2xl border border-slate-200 bg-white p-6">
+    <!-- 4 Metric Cards -->
+    <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="soft-card rounded-2xl border border-slate-200 bg-white p-5">
         <div class="flex items-center justify-between">
           <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Total Peserta Terdaftar</div>
           <span class="h-2.5 w-2.5 rounded-full bg-sky-500"></span>
         </div>
-        <div class="mt-3 font-mono text-4xl font-bold tracking-tight text-slate-900">
-          {{ stats.total_participants }}
-        </div>
-        <div class="mt-1 text-xs text-slate-500">Registered non-admin accounts</div>
+        <div class="mt-2 font-mono text-3xl font-bold text-slate-900">{{ stats.total_participants }}</div>
       </div>
 
-      <div class="soft-card rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-6">
+      <div class="soft-card rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 to-white p-5">
         <div class="flex items-center justify-between">
-          <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">Total Peserta PASSED</div>
+          <div class="text-xs font-bold uppercase tracking-wider text-emerald-700">Total Peserta Passed</div>
           <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
         </div>
-        <div class="mt-3 font-mono text-4xl font-bold tracking-tight text-emerald-700">
-          {{ stats.unique_passed }}
-        </div>
-        <div class="mt-1 text-xs text-slate-600">
-          {{ stats.passed_count }} passed run{{ '' if stats.passed_count == 1 else 's' }} ({{ stats.pass_rate }}% pass rate)
-        </div>
+        <div class="mt-2 font-mono text-3xl font-bold text-emerald-700">{{ stats.total_passed_participants }}</div>
+        <div class="mt-0.5 text-[11px] text-slate-600">Completed all steps in ≥1 lab</div>
       </div>
 
-      <div class="soft-card rounded-2xl border border-slate-200 bg-white p-6">
+      <div class="soft-card rounded-2xl border border-slate-200 bg-white p-5">
         <div class="flex items-center justify-between">
-          <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Total Submission</div>
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Total Lab Aktif</div>
           <span class="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
         </div>
-        <div class="mt-3 font-mono text-4xl font-bold tracking-tight text-slate-900">
-          {{ stats.total_submissions }}
+        <div class="mt-2 font-mono text-3xl font-bold text-slate-900">{{ stats.active_labs }}</div>
+        <div class="mt-0.5 text-[11px] text-slate-500">{{ labs|length }} total labs</div>
+      </div>
+
+      <div class="soft-card rounded-2xl border border-slate-200 bg-white p-5">
+        <div class="flex items-center justify-between">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Total Verifikasi</div>
+          <span class="h-2.5 w-2.5 rounded-full bg-rose-400"></span>
         </div>
-        <div class="mt-1 text-xs text-slate-500">{{ stats.failed_count }} failed attempt{{ '' if stats.failed_count == 1 else 's' }}</div>
+        <div class="mt-2 font-mono text-3xl font-bold text-slate-900">{{ stats.total_submissions }}</div>
       </div>
     </section>
 
-    <!-- Searchable All Submissions Table -->
-    <section class="soft-card overflow-hidden rounded-3xl border border-slate-200 bg-white">
+    <!-- Admin Section Tabs -->
+    <div class="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm">
+      <button
+        type="button"
+        id="atab-overview"
+        onclick="switchAdminTab('overview')"
+        class="admin-tab-btn rounded-xl px-4 py-2 text-xs font-bold transition"
+      >
+        Overview &amp; Peserta
+      </button>
+      <button
+        type="button"
+        id="atab-labs"
+        onclick="switchAdminTab('labs')"
+        class="admin-tab-btn rounded-xl px-4 py-2 text-xs font-bold transition"
+      >
+        Kelola Lab (Lab Builder)
+      </button>
+      <button
+        type="button"
+        id="atab-history"
+        onclick="switchAdminTab('history')"
+        class="admin-tab-btn rounded-xl px-4 py-2 text-xs font-bold transition"
+      >
+        Riwayat Verifikasi
+      </button>
+    </div>
+
+    <!-- TAB 1: Overview & Peserta -->
+    <section id="apanel-overview" class="admin-panel soft-card overflow-hidden rounded-3xl border border-slate-200 bg-white">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-6 py-4">
-        <h2 class="text-base font-extrabold text-slate-900">All Submissions</h2>
+        <h2 class="text-base font-extrabold text-slate-900">Progres Peserta</h2>
+        <input
+          id="participant-search"
+          type="text"
+          oninput="filterParticipants()"
+          placeholder="Cari nama, email, GDG-XXXX, URL..."
+          class="w-64 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white"
+        />
+      </div>
+
+      {% if participants %}
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200/80 text-left text-sm">
+          <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-5 py-3">Peserta</th>
+              <th class="px-5 py-3">Challenge Code</th>
+              <th class="px-5 py-3">Deployed URL</th>
+              <th class="px-5 py-3">Steps</th>
+              <th class="px-5 py-3">Labs Selesai</th>
+              <th class="px-5 py-3">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for p in participants %}
+            <tr
+              class="participant-row transition hover:bg-slate-50/70"
+              data-search="{{ (p.name ~ ' ' ~ p.email ~ ' ' ~ p.challenge_code ~ ' ' ~ (p.deployed_url or ''))|lower }}"
+            >
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <div class="text-sm font-bold text-slate-900">{{ p.name }}</div>
+                <div class="text-xs text-slate-500">{{ p.email }}</div>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <code class="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-700">
+                  {{ p.challenge_code }}
+                </code>
+              </td>
+              <td class="px-5 py-3.5">
+                {% if p.deployed_url %}
+                <a href="{{ p.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-[230px] truncate font-mono text-xs font-semibold text-emerald-700 hover:underline">
+                  {{ p.deployed_url }}
+                </a>
+                {% else %}
+                <span class="text-xs text-slate-400">Belum diisi</span>
+                {% endif %}
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs font-semibold text-slate-700">
+                {{ p.steps_done }}/{{ p.total_steps }}
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs font-semibold text-slate-700">
+                {{ p.labs_done }}/{{ p.total_labs }}
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                {% if p.overall_status == 'PASSED' %}
+                <span class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
+                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>PASSED
+                </span>
+                {% elif p.overall_status == 'IN PROGRESS' %}
+                <span class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+                  <span class="h-1.5 w-1.5 rounded-full bg-amber-500"></span>IN PROGRESS
+                </span>
+                {% else %}
+                <span class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                  NOT STARTED
+                </span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="px-6 py-12 text-center text-sm text-slate-500">Belum ada peserta terdaftar.</div>
+      {% endif %}
+    </section>
+
+    <!-- TAB 2: Kelola Lab (Lab Builder) -->
+    <section id="apanel-labs" class="admin-panel hidden space-y-6">
+      <!-- Create New Lab Card -->
+      <div class="soft-card rounded-3xl border border-slate-200 bg-white p-6">
+        <h2 class="text-lg font-extrabold text-slate-900">Buat Lab Baru</h2>
+        <p class="mt-0.5 text-xs text-slate-500">Tambahkan lab hands-on baru lalu isi step verifikasinya di bawah.</p>
+
+        <form method="post" action="/admin/labs" class="mt-5 grid gap-4 md:grid-cols-12">
+          <div class="md:col-span-6">
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Judul Lab *</label>
+            <input name="title" type="text" required placeholder="Study Jam #2: Docker & Cloud Run" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:bg-white" />
+          </div>
+          <div class="md:col-span-3">
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Difficulty</label>
+            <select name="difficulty" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:bg-white">
+              <option value="Beginner">Beginner</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced</option>
+            </select>
+          </div>
+          <div class="md:col-span-3">
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Durasi (menit)</label>
+            <input name="duration_minutes" type="number" min="5" max="600" value="45" class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-emerald-500 focus:bg-white" />
+          </div>
+          <div class="md:col-span-9">
+            <label class="mb-1 block text-xs font-bold uppercase tracking-wider text-slate-600">Deskripsi</label>
+            <input name="description" type="text" placeholder="Ringkasan singkat materi & tujuan lab..." class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:bg-white" />
+          </div>
+          <div class="flex items-end md:col-span-3">
+            <button type="submit" class="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700">
+              + Create Lab
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Existing Labs + Steps Builder -->
+      {% for lab in labs %}
+      <div class="soft-card overflow-hidden rounded-3xl border border-slate-200 bg-white">
+        <div class="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 bg-slate-50/70 px-6 py-4">
+          <div class="max-w-2xl">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-base font-extrabold text-slate-900">{{ lab.title }}</h3>
+              <span class="rounded-full border px-2 py-0.5 text-[10px] font-bold {% if lab.is_published %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-slate-300 bg-slate-100 text-slate-600{% endif %}">
+                {{ 'Published' if lab.is_published else 'Hidden' }}
+              </span>
+              <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600">{{ lab.difficulty }}</span>
+              <span class="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] text-slate-600">{{ lab.duration_minutes }} min • {{ lab.total_points }} pts</span>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">{{ lab.description }}</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <a href="/labs/{{ lab.id }}" class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+              Preview ↗
+            </a>
+            <form method="post" action="/admin/labs/{{ lab.id }}/toggle">
+              <button type="submit" class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+                {{ 'Hide' if lab.is_published else 'Publish' }}
+              </button>
+            </form>
+            <form method="post" action="/admin/labs/{{ lab.id }}/delete" onsubmit="return confirm('Hapus lab ini beserta semua step-nya?');">
+              <button type="submit" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100">
+                Delete Lab
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div class="p-6 space-y-5">
+          <!-- Step List -->
+          {% if lab.steps %}
+          <div class="space-y-2.5">
+            {% for st in lab.steps %}
+            <div class="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+              <div class="flex items-start gap-3">
+                <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 font-mono text-xs font-bold text-white">
+                  {{ st.step_order }}
+                </span>
+                <div>
+                  <div class="text-sm font-bold text-slate-900">{{ st.title }}</div>
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span class="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono font-semibold text-emerald-700">{{ st.check_type }}</span>
+                    {% if st.check_target %}
+                    <span class="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-600">target: {{ st.check_target }}</span>
+                    {% endif %}
+                    <span class="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono font-semibold text-amber-800">{{ st.points }} pts</span>
+                  </div>
+                </div>
+              </div>
+              <form method="post" action="/admin/labs/{{ lab.id }}/steps/{{ st.id }}/delete" onsubmit="return confirm('Hapus step ini?');">
+                <button type="submit" class="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50">
+                  Delete
+                </button>
+              </form>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-xs text-slate-400">Belum ada step verifikasi pada lab ini.</p>
+          {% endif %}
+
+          <!-- Add Step Form -->
+          <details class="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4">
+            <summary class="cursor-pointer text-xs font-bold uppercase tracking-wider text-emerald-800">
+              + Tambah Step Verifikasi
+            </summary>
+            <form method="post" action="/admin/labs/{{ lab.id }}/steps" class="mt-4 grid gap-3 md:grid-cols-12">
+              <div class="md:col-span-2">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Order</label>
+                <input name="step_order" type="number" min="1" value="{{ (lab.steps|length) + 1 }}" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
+              </div>
+              <div class="md:col-span-6">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Step *</label>
+                <input name="title" type="text" required placeholder="Cek endpoint /api/health" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Points</label>
+                <input name="points" type="number" min="1" max="1000" value="10" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Check Type</label>
+                <select name="check_type" class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
+                  <option value="manual_confirm">manual_confirm</option>
+                  <option value="http_200">http_200</option>
+                  <option value="cf_header">cf_header</option>
+                  <option value="challenge_code">challenge_code</option>
+                  <option value="url_contains">url_contains</option>
+                </select>
+              </div>
+              <div class="md:col-span-4">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Check Target (optional)</label>
+                <input name="check_target" type="text" placeholder="/api/status atau /api/status|ok" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
+              </div>
+              <div class="md:col-span-8">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Instruksi (Markdown ringan)</label>
+                <textarea name="instructions" rows="2" placeholder="Tuliskan langkah yang harus dilakukan peserta..." class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"></textarea>
+              </div>
+              <div class="md:col-span-12 flex justify-end">
+                <button type="submit" class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700">
+                  Save Step
+                </button>
+              </div>
+            </form>
+          </details>
+        </div>
+      </div>
+      {% endfor %}
+    </section>
+
+    <!-- TAB 3: Riwayat Verifikasi -->
+    <section id="apanel-history" class="admin-panel hidden soft-card overflow-hidden rounded-3xl border border-slate-200 bg-white">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 px-6 py-4">
+        <h2 class="text-base font-extrabold text-slate-900">Riwayat Verifikasi</h2>
         <div class="flex flex-wrap items-center gap-2">
           <input
-            id="search-input"
+            id="history-search"
             type="text"
-            oninput="filterRows()"
-            placeholder="Search name, email, token, URL..."
-            class="w-60 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+            oninput="filterHistory()"
+            placeholder="Cari peserta, lab, step, URL..."
+            class="w-60 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white"
           />
-          <select
-            id="status-filter"
-            onchange="filterRows()"
-            class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none transition focus:border-emerald-500 focus:bg-white"
-          >
+          <select id="history-status" onchange="filterHistory()" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 focus:bg-white">
             <option value="ALL">All Status</option>
             <option value="PASSED">PASSED Only</option>
             <option value="FAILED">FAILED Only</option>
@@ -176,83 +419,61 @@
         </div>
       </div>
 
-      {% if submissions %}
+      {% if history %}
       <div class="overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200/80 text-left text-sm">
           <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
-              <th class="px-5 py-3">Participant</th>
-              <th class="px-5 py-3">Challenge Token</th>
-              <th class="px-5 py-3">Deployed URL</th>
-              <th class="px-5 py-3">Checks</th>
+              <th class="px-5 py-3">Peserta</th>
+              <th class="px-5 py-3">Lab / Step</th>
+              <th class="px-5 py-3">URL</th>
               <th class="px-5 py-3">Status</th>
               <th class="px-5 py-3">Notes</th>
               <th class="px-5 py-3">Timestamp</th>
             </tr>
           </thead>
-          <tbody id="submissions-body" class="divide-y divide-slate-100">
-            {% for s in submissions %}
+          <tbody class="divide-y divide-slate-100">
+            {% for h in history %}
             <tr
-              class="submission-row transition hover:bg-slate-50/70"
-              data-status="{{ s.status }}"
-              data-search="{{ (s.username ~ ' ' ~ s.full_name ~ ' ' ~ s.email ~ ' ' ~ s.challenge_code ~ ' ' ~ s.deployed_url)|lower }}"
+              class="history-row transition hover:bg-slate-50/70"
+              data-status="{{ h.status }}"
+              data-search="{{ (h.user_name ~ ' ' ~ h.user_email ~ ' ' ~ h.challenge_code ~ ' ' ~ (h.lab_title or '') ~ ' ' ~ (h.step_title or '') ~ ' ' ~ (h.deployed_url or ''))|lower }}"
             >
               <td class="whitespace-nowrap px-5 py-3.5">
-                <div class="text-sm font-bold text-slate-900">{{ s.full_name or s.username }}</div>
-                <div class="text-xs text-slate-500">{{ s.email }}</div>
-              </td>
-              <td class="whitespace-nowrap px-5 py-3.5">
-                <code class="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-700">
-                  {{ s.challenge_code }}
-                </code>
+                <div class="text-sm font-bold text-slate-900">{{ h.user_name }}</div>
+                <div class="text-xs text-slate-500">{{ h.user_email }} • <span class="font-mono text-emerald-700">{{ h.challenge_code }}</span></div>
               </td>
               <td class="px-5 py-3.5">
-                <a href="{{ s.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] truncate font-mono text-xs font-semibold text-emerald-700 hover:underline">
-                  {{ s.deployed_url }}
-                </a>
-                {% if s.github_url %}
-                <a href="{{ s.github_url }}" target="_blank" rel="noopener noreferrer" class="mt-0.5 block max-w-[220px] truncate text-xs text-slate-500 hover:text-slate-800 hover:underline">
-                  GitHub ↗
-                </a>
+                <div class="text-xs font-bold text-slate-800">{{ h.lab_title or 'Legacy Check' }}</div>
+                {% if h.step_title %}
+                <div class="text-[11px] text-slate-500">Step {{ h.step_order }}: {{ h.step_title }}</div>
                 {% endif %}
               </td>
-              <td class="whitespace-nowrap px-5 py-3.5">
-                <div class="flex gap-1.5 text-[11px] font-semibold">
-                  <span class="rounded-full border px-2 py-0.5 {% if s.http_status == 200 %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-rose-200 bg-rose-50 text-rose-700{% endif %}">
-                    {{ s.http_status if s.http_status is not none else 'ERR' }}
-                  </span>
-                  <span class="rounded-full border px-2 py-0.5 {% if s.cloudflare_detected %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-rose-200 bg-rose-50 text-rose-700{% endif %}">
-                    CF
-                  </span>
-                  <span class="rounded-full border px-2 py-0.5 {% if s.challenge_matched %}border-emerald-200 bg-emerald-50 text-emerald-700{% else %}border-rose-200 bg-rose-50 text-rose-700{% endif %}">
-                    Code
-                  </span>
-                </div>
-              </td>
-              <td class="whitespace-nowrap px-5 py-3.5">
-                {% if s.status == 'PASSED' %}
-                <span class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
-                  <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                  PASSED
-                </span>
+              <td class="px-5 py-3.5">
+                {% if h.deployed_url %}
+                <a href="{{ h.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-[200px] truncate font-mono text-xs text-emerald-700 hover:underline">
+                  {{ h.deployed_url }}
+                </a>
                 {% else %}
-                <span class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700">
-                  <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>
-                  FAILED
-                </span>
+                <span class="text-xs text-slate-400">-</span>
                 {% endif %}
               </td>
-              <td class="max-w-xs px-5 py-3.5 text-xs leading-relaxed text-slate-600">{{ s.notes }}</td>
-              <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-500">{{ s.checked_at|fmt_ts }}</td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                {% if h.status == 'PASSED' %}
+                <span class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">PASSED</span>
+                {% else %}
+                <span class="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700">FAILED</span>
+                {% endif %}
+              </td>
+              <td class="max-w-xs px-5 py-3.5 text-xs text-slate-600">{{ h.notes }}</td>
+              <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-500">{{ h.checked_at|fmt_ts }}</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
       </div>
       {% else %}
-      <div class="px-6 py-14 text-center text-sm text-slate-500">
-        No participant submissions recorded yet.
-      </div>
+      <div class="px-6 py-12 text-center text-sm text-slate-500">Belum ada riwayat verifikasi.</div>
       {% endif %}
     </section>
   </main>
@@ -260,21 +481,46 @@
   <footer class="border-t border-slate-200/80 bg-white/70">
     <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-slate-500 sm:px-8">
       <span class="font-medium text-slate-600">GDGoC PENS &bull; Cloud Computing Division</span>
-      <span>Study Jam #1 &mdash; Cloud Engineering 101</span>
+      <span>Admin Console &amp; Lab Builder</span>
     </div>
   </footer>
 
   <script>
-    function filterRows() {
-      const q = document.getElementById('search-input').value.trim().toLowerCase();
-      const status = document.getElementById('status-filter').value;
-      const rows = document.querySelectorAll('.submission-row');
-      rows.forEach((row) => {
-        const matchStatus = status === 'ALL' || row.dataset.status === status;
-        const matchQuery = !q || row.dataset.search.includes(q);
-        row.style.display = matchStatus && matchQuery ? '' : 'none';
+    function switchAdminTab(tab) {
+      ['overview', 'labs', 'history'].forEach((t) => {
+        const panel = document.getElementById(`apanel-${t}`);
+        const btn = document.getElementById(`atab-${t}`);
+        const active = t === tab;
+        panel.classList.toggle('hidden', !active);
+        btn.classList.toggle('bg-emerald-600', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('shadow-sm', active);
+        btn.classList.toggle('text-slate-600', !active);
+        btn.classList.toggle('hover:bg-slate-100', !active);
+      });
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', tab);
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    function filterParticipants() {
+      const q = document.getElementById('participant-search').value.trim().toLowerCase();
+      document.querySelectorAll('.participant-row').forEach((row) => {
+        row.style.display = !q || row.dataset.search.includes(q) ? '' : 'none';
       });
     }
+
+    function filterHistory() {
+      const q = document.getElementById('history-search').value.trim().toLowerCase();
+      const status = document.getElementById('history-status').value;
+      document.querySelectorAll('.history-row').forEach((row) => {
+        const matchStatus = status === 'ALL' || row.dataset.status === status;
+        const matchQ = !q || row.dataset.search.includes(q);
+        row.style.display = matchStatus && matchQ ? '' : 'none';
+      });
+    }
+
+    switchAdminTab('{{ active_tab }}');
   </script>
 </body>
 </html>

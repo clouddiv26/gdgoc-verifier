@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ lab.title }} • GDGoC PENS Verifier</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      background-image:
+        radial-gradient(ellipse 60% 35% at 8% 0%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(ellipse 45% 30% at 95% 0%, rgba(251, 191, 36, 0.06), transparent 55%);
+    }
+    .soft-card {
+      box-shadow: 0 12px 30px -18px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-900 font-sans antialiased selection:bg-emerald-100 selection:text-emerald-900">
+  <!-- Sticky Lab Workspace Header -->
+  <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur-md">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
+      <div class="flex min-w-0 items-center gap-3">
+        <a
+          href="/dashboard"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+        >
+          ← Labs
+        </a>
+        <img
+          src="/static/cloud-mascot.png"
+          alt="Cloudy Mascot"
+          onerror="this.style.display='none'"
+          class="hidden h-8 w-8 shrink-0 rounded-lg border border-emerald-200/80 bg-emerald-50 object-contain p-0.5 sm:block"
+        />
+        <div class="min-w-0">
+          <div class="truncate text-sm font-extrabold text-slate-900">{{ lab.title }}</div>
+          <div class="flex items-center gap-2 text-[11px] text-slate-500">
+            <span>{{ lab.difficulty }}</span>
+            <span>•</span>
+            <span>{{ lab.duration_minutes }} min</span>
+            <span>•</span>
+            <span id="hdr-score" class="font-mono font-semibold text-emerald-700">
+              {{ progress.earned_points }}/{{ progress.total_points }} pts
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div class="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 sm:inline-flex">
+          <code id="lab-challenge-code" class="font-mono text-xs font-bold text-emerald-700">{{ user.challenge_code }}</code>
+          <button type="button" onclick="copyHeaderCode(this)" class="text-[11px] font-semibold text-emerald-800 hover:underline">Copy</button>
+        </div>
+        <a
+          href="https://free-tunnels.eepiswlan.ai.id"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+        >
+          Free Tunnels ↗
+        </a>
+      </div>
+    </div>
+
+    <!-- Thin Top Progress Bar -->
+    <div class="h-1 w-full bg-slate-100">
+      <div
+        id="top-progress-bar"
+        class="h-full bg-emerald-500 transition-all duration-300"
+        style="width: {{ progress.progress_pct }}%;"
+      ></div>
+    </div>
+  </header>
+
+  <main class="mx-auto w-full max-w-7xl flex-1 space-y-5 px-5 py-6 sm:px-8">
+    {% if flash %}
+    <div class="flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm shadow-sm {% if flash.kind == 'success' %}border-emerald-200 bg-emerald-50 text-emerald-900{% else %}border-rose-200 bg-rose-50 text-rose-900{% endif %}">
+      <span class="mt-1 h-2 w-2 shrink-0 rounded-full {% if flash.kind == 'success' %}bg-emerald-500{% else %}bg-rose-500{% endif %}"></span>
+      <span class="font-medium">{{ flash.message }}</span>
+    </div>
+    {% endif %}
+
+    <!-- Lab Completion Banner -->
+    <div
+      id="lab-complete-banner"
+      class="{% if not progress.all_passed %}hidden{% endif %} flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-300 bg-gradient-to-r from-emerald-50 via-white to-teal-50 px-5 py-4 shadow-sm"
+    >
+      <div class="flex items-center gap-3">
+        <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-bold text-white">✓</span>
+        <div>
+          <div class="text-sm font-extrabold text-emerald-900">Congratulations! Lab completed.</div>
+          <div class="text-xs text-emerald-800/80">All verification steps passed. Your progress is recorded automatically.</div>
+        </div>
+      </div>
+      <a href="/dashboard" class="rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700">
+        Back to Lab Catalog
+      </a>
+    </div>
+
+    <!-- Saved URL Bar -->
+    <section class="soft-card rounded-2xl border border-slate-200 bg-white px-5 py-4">
+      <form method="post" action="/profile/url" class="flex flex-col gap-2.5 md:flex-row md:items-center">
+        <input type="hidden" name="next_url" value="/labs/{{ lab.id }}" />
+        <label for="lab_deployed_url" class="shrink-0 text-xs font-bold uppercase tracking-wider text-slate-600">
+          Deployed URL
+        </label>
+        <input
+          id="lab_deployed_url"
+          name="deployed_url"
+          type="url"
+          value="{{ user.deployed_url or '' }}"
+          placeholder="https://namamu.eepiswlan.ai.id"
+          class="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 font-mono text-xs text-slate-900 placeholder-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
+        />
+        <button
+          type="submit"
+          class="shrink-0 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800"
+        >
+          Save URL
+        </button>
+      </form>
+    </section>
+
+    <!-- Google Skills Split View -->
+    <div class="grid gap-6 lg:grid-cols-12">
+      <!-- Left Sidebar: Step Navigation & Progress -->
+      <aside class="lg:col-span-4 space-y-4">
+        <div class="soft-card rounded-3xl border border-slate-200 bg-white p-5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-500">Lab Steps</h2>
+            <span id="sidebar-progress-text" class="font-mono text-xs font-bold text-emerald-700">
+              {{ progress.completed_count }}/{{ progress.total_steps }}
+            </span>
+          </div>
+
+          <div class="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              id="sidebar-progress-bar"
+              class="h-full rounded-full bg-emerald-500 transition-all duration-300"
+              style="width: {{ progress.progress_pct }}%;"
+            ></div>
+          </div>
+
+          <nav class="mt-4 space-y-2" aria-label="Lab steps">
+            {% for s in steps %}
+            <button
+              type="button"
+              id="nav-step-{{ s.id }}"
+              onclick="selectStep({{ s.id }})"
+              class="step-nav-btn flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition {% if s.id == active_step_id %}border-emerald-300 bg-emerald-50/70{% else %}border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50{% endif %}"
+              data-step-id="{{ s.id }}"
+            >
+              <span
+                id="nav-badge-{{ s.id }}"
+                class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold {% if s.status == 'PASSED' %}bg-emerald-600 text-white{% elif s.status == 'FAILED' %}bg-rose-500 text-white{% else %}border border-slate-300 bg-white text-slate-600{% endif %}"
+              >
+                {% if s.status == 'PASSED' %}✓{% elif s.status == 'FAILED' %}!{% else %}{{ s.step_order }}{% endif %}
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-sm font-bold leading-snug text-slate-900">{{ s.title }}</span>
+                <span class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                  <span class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">{{ s.check_label }}</span>
+                  <span>•</span>
+                  <span class="font-mono">{{ s.points }} pts</span>
+                </span>
+              </span>
+            </button>
+            {% endfor %}
+          </nav>
+        </div>
+
+        <!-- Mini Mascot Tip Card -->
+        <div class="hidden rounded-3xl border border-emerald-200/80 bg-emerald-50/60 p-4 lg:flex items-center gap-3.5">
+          <img
+            src="/static/cloud-mascot.png"
+            alt="Cloudy Tip"
+            onerror="this.style.display='none'"
+            class="h-14 w-14 shrink-0 rounded-2xl border border-emerald-200 bg-white object-contain p-1"
+          />
+          <div class="text-xs leading-relaxed text-slate-700">
+            <div class="font-bold text-emerald-900">Cloudy's Tip</div>
+            Make sure your tunnel stays running while you click <strong>Check my progress</strong>.
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Step Workspace -->
+      <section class="lg:col-span-8">
+        {% if steps %}
+        {% for s in steps %}
+        <article
+          id="panel-step-{{ s.id }}"
+          class="step-panel soft-card rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 {% if s.id != active_step_id %}hidden{% endif %}"
+          data-step-id="{{ s.id }}"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-5">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="rounded-full bg-slate-900 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                  Step {{ s.step_order }} of {{ progress.total_steps }}
+                </span>
+                <span class="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  {{ s.check_label }}
+                </span>
+                <span class="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-800">
+                  {{ s.points }} pts
+                </span>
+              </div>
+              <h1 class="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
+                {{ s.title }}
+              </h1>
+            </div>
+
+            <span
+              id="status-pill-{{ s.id }}"
+              class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold {% if s.status == 'PASSED' %}border-emerald-200 bg-emerald-50 text-emerald-700{% elif s.status == 'FAILED' %}border-rose-200 bg-rose-50 text-rose-700{% else %}border-slate-200 bg-slate-50 text-slate-600{% endif %}"
+            >
+              <span class="h-2 w-2 rounded-full {% if s.status == 'PASSED' %}bg-emerald-500{% elif s.status == 'FAILED' %}bg-rose-500{% else %}bg-slate-400{% endif %}"></span>
+              {{ s.status }}
+            </span>
+          </div>
+
+          <!-- Instructions -->
+          <div class="py-5">
+            {{ s.instructions|render_md }}
+          </div>
+
+          {% if s.check_target %}
+          <div class="mb-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+            Check target: <code class="font-mono font-semibold text-slate-900">{{ s.check_target }}</code>
+          </div>
+          {% endif %}
+
+          <!-- Result Feedback Box -->
+          <div
+            id="result-box-{{ s.id }}"
+            class="mb-5 rounded-2xl border px-4 py-3.5 text-sm {% if s.status == 'PASSED' %}border-emerald-200 bg-emerald-50 text-emerald-900{% elif s.status == 'FAILED' %}border-rose-200 bg-rose-50 text-rose-900{% else %}hidden{% endif %}"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <strong id="result-status-{{ s.id }}" class="text-xs font-bold uppercase tracking-wider">{{ s.status }}</strong>
+              <span id="result-time-{{ s.id }}" class="font-mono text-[11px] opacity-75">{{ s.verified_at }}</span>
+            </div>
+            <p id="result-notes-{{ s.id }}" class="mt-1 text-xs leading-relaxed">{{ s.notes }}</p>
+          </div>
+
+          <!-- Action Row -->
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <div class="flex items-center gap-2">
+              {% if not loop.first %}
+              <button
+                type="button"
+                onclick="selectStep({{ steps[loop.index0 - 1].id }})"
+                class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                ← Previous
+              </button>
+              {% endif %}
+              {% if not loop.last %}
+              <button
+                type="button"
+                onclick="selectStep({{ steps[loop.index0 + 1].id }})"
+                class="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                Next →
+              </button>
+              {% endif %}
+            </div>
+
+            <form
+              method="post"
+              action="/labs/{{ lab.id }}/steps/{{ s.id }}/check"
+              onsubmit="return runStepCheck(event, {{ lab.id }}, {{ s.id }})"
+            >
+              <button
+                type="submit"
+                id="check-btn-{{ s.id }}"
+                class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-emerald-600/25 transition hover:bg-emerald-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                <svg id="check-spinner-{{ s.id }}" class="hidden h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                </svg>
+                <span id="check-label-{{ s.id }}">Check my progress</span>
+              </button>
+            </form>
+          </div>
+        </article>
+        {% endfor %}
+        {% else %}
+        <div class="soft-card rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          This lab doesn't have any steps yet. Check back soon!
+        </div>
+        {% endif %}
+      </section>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-200/80 bg-white/70">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-slate-500 sm:px-8">
+      <span class="font-medium text-slate-600">GDGoC PENS &bull; Cloud Computing Division</span>
+      <span>Google Skills-style Lab Workspace</span>
+    </div>
+  </footer>
+
+  <script>
+    function selectStep(stepId) {
+      document.querySelectorAll('.step-panel').forEach((el) => {
+        el.classList.toggle('hidden', Number(el.dataset.stepId) !== Number(stepId));
+      });
+      document.querySelectorAll('.step-nav-btn').forEach((btn) => {
+        const active = Number(btn.dataset.stepId) === Number(stepId);
+        btn.classList.toggle('border-emerald-300', active);
+        btn.classList.toggle('bg-emerald-50/70', active);
+        btn.classList.toggle('border-slate-200/80', !active);
+        btn.classList.toggle('bg-white', !active);
+      });
+      const url = new URL(window.location.href);
+      url.searchParams.set('step', String(stepId));
+      window.history.replaceState({}, '', url.toString());
+    }
+
+    function copyHeaderCode(btn) {
+      const code = document.getElementById('lab-challenge-code').textContent.trim();
+      navigator.clipboard.writeText(code).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      });
+    }
+
+    function copyCodeBlock(btn) {
+      const pre = btn.parentElement.querySelector('pre code');
+      if (!pre) return;
+      navigator.clipboard.writeText(pre.textContent).then(() => {
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      });
+    }
+
+    async function runStepCheck(event, labId, stepId) {
+      event.preventDefault();
+      const btn = document.getElementById(`check-btn-${stepId}`);
+      const spinner = document.getElementById(`check-spinner-${stepId}`);
+      const label = document.getElementById(`check-label-${stepId}`);
+
+      btn.disabled = true;
+      spinner.classList.remove('hidden');
+      label.textContent = 'Checking...';
+
+      try {
+        const resp = await fetch(`/labs/${labId}/steps/${stepId}/check`, {
+          method: 'POST',
+          headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'fetch',
+          },
+        });
+        if (resp.status === 401) {
+          window.location.href = '/';
+          return false;
+        }
+        const data = await resp.json();
+        const passed = data.status === 'PASSED';
+
+        // Update result box
+        const box = document.getElementById(`result-box-${stepId}`);
+        box.className = 'mb-5 rounded-2xl border px-4 py-3.5 text-sm ' + (
+          passed
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+            : 'border-rose-200 bg-rose-50 text-rose-900'
+        );
+        document.getElementById(`result-status-${stepId}`).textContent = data.status;
+        document.getElementById(`result-time-${stepId}`).textContent = data.verified_at || '';
+        document.getElementById(`result-notes-${stepId}`).textContent = data.notes || '';
+
+        // Update status pill
+        const pill = document.getElementById(`status-pill-${stepId}`);
+        pill.className = 'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ' + (
+          passed
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+            : 'border-rose-200 bg-rose-50 text-rose-700'
+        );
+        pill.innerHTML = `<span class="h-2 w-2 rounded-full ${passed ? 'bg-emerald-500' : 'bg-rose-500'}"></span>${data.status}`;
+
+        // Update sidebar badge
+        const navBadge = document.getElementById(`nav-badge-${stepId}`);
+        navBadge.className = 'mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ' + (
+          passed ? 'bg-emerald-600 text-white' : 'bg-rose-500 text-white'
+        );
+        navBadge.textContent = passed ? '✓' : '!';
+
+        // Update global progress
+        document.getElementById('sidebar-progress-text').textContent = `${data.completed_count}/${data.total_steps}`;
+        document.getElementById('sidebar-progress-bar').style.width = `${data.progress_pct}%`;
+        document.getElementById('top-progress-bar').style.width = `${data.progress_pct}%`;
+        document.getElementById('hdr-score').textContent = `${data.earned_points}/${data.total_points} pts`;
+
+        const banner = document.getElementById('lab-complete-banner');
+        if (data.all_passed) {
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+      } catch (err) {
+        const box = document.getElementById(`result-box-${stepId}`);
+        box.className = 'mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3.5 text-sm text-rose-900';
+        document.getElementById(`result-status-${stepId}`).textContent = 'FAILED';
+        document.getElementById(`result-notes-${stepId}`).textContent = 'Network error while checking progress. Please try again.';
+      } finally {
+        btn.disabled = false;
+        spinner.classList.add('hidden');
+        label.textContent = 'Check my progress';
+      }
+      return false;
+    }
+  </script>
+</body>
+</html>
