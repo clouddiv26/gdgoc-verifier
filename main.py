@@ -1447,7 +1447,7 @@ async def check_lab_step(request: Request, lab_id: int, step_id: int):
 
 
 @app.get("/admin", response_class=HTMLResponse)
-async def admin_panel(request: Request, tab: str = "overview"):
+async def admin_panel(request: Request, tab: str = "overview", lab_id: str | None = None):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/", status_code=303)
@@ -1550,12 +1550,23 @@ async def admin_panel(request: Request, tab: str = "overview"):
             )
             history = rows_to_dicts(cur.fetchall())
 
+    selected_lab_id: int | None = None
+    if lab_id and lab_id.isdigit():
+        parsed_lab_id = int(lab_id)
+        if any(int(l["id"]) == parsed_lab_id for l in labs):
+            selected_lab_id = parsed_lab_id
+    elif lab_id != "new" and labs:
+        selected_lab_id = int(labs[0]["id"])
+    if selected_lab_id is None and lab_id != "new" and labs:
+        selected_lab_id = int(labs[0]["id"])
+
     return templates.TemplateResponse(
         request=request,
         name="admin.html",
         context={
             "user": user,
             "active_tab": active_tab,
+            "selected_lab_id": selected_lab_id,
             "participants": participants,
             "labs": labs,
             "history": history,
@@ -1598,18 +1609,74 @@ async def admin_create_lab(
     with get_conn() as conn:
         with get_cursor(conn) as cur:
             slug = generate_unique_slug(cur, clean_title)
-            cur.execute(
-                f"""
-                INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
-                VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})
-                """,
-                (slug, clean_title, description.strip(), clean_diff, clean_dur, pub_val),
-            )
+            if USE_POSTGRES:
+                cur.execute(
+                    f"""
+                    INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
+                    VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})
+                    RETURNING id
+                    """,
+                    (slug, clean_title, description.strip(), clean_diff, clean_dur, pub_val),
+                )
+                new_lab_id = int(cur.fetchone()["id"])
+            else:
+                cur.execute(
+                    f"""
+                    INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
+                    VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH})
+                    """,
+                    (slug, clean_title, description.strip(), clean_diff, clean_dur, pub_val),
+                )
+                new_lab_id = int(cur.lastrowid)
         conn.commit()
 
     state_label = "Published" if pub_bool else "Draft"
     set_flash(request, "success", f"Lab '{clean_title}' created as {state_label} (slug: {slug}).")
-    return RedirectResponse(url="/admin?tab=labs", status_code=303)
+    return RedirectResponse(url=f"/admin?tab=labs&lab_id={new_lab_id}", status_code=303)
+
+
+@app.post("/admin/labs/{lab_id}/edit")
+async def admin_edit_lab(
+    request: Request,
+    lab_id: int,
+    title: str = Form(...),
+    description: str = Form(""),
+    difficulty: str = Form("Beginner"),
+    duration_minutes: int = Form(45),
+    is_published: str = Form(""),
+):
+    user = get_current_user(request)
+    if not user or not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin access required.")
+
+    clean_title = title.strip()
+    if not clean_title:
+        set_flash(request, "error", "Lab title is required.")
+        return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
+
+    clean_diff = difficulty if difficulty in VALID_DIFFICULTIES else "Beginner"
+    clean_dur = max(5, min(600, int(duration_minutes or 45)))
+    pub_bool = is_published.strip().lower() in ("1", "true", "on", "yes")
+    pub_val: Any = pub_bool if USE_POSTGRES else int(pub_bool)
+
+    with get_conn() as conn:
+        with get_cursor(conn) as cur:
+            cur.execute(f"SELECT id FROM labs WHERE id = {PH}", (lab_id,))
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Lab not found.")
+            cur.execute(
+                f"""
+                UPDATE labs
+                SET title = {PH}, description = {PH}, difficulty = {PH},
+                    duration_minutes = {PH}, is_published = {PH}
+                WHERE id = {PH}
+                """,
+                (clean_title, description.strip(), clean_diff, clean_dur, pub_val, lab_id),
+            )
+        conn.commit()
+
+    set_flash(request, "success", f"Lab '{clean_title}' updated.")
+    return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
 @app.post("/admin/labs/{lab_id}/toggle-publish")
@@ -1631,7 +1698,7 @@ async def admin_toggle_lab(request: Request, lab_id: int):
         conn.commit()
 
     set_flash(request, "success", f"Lab '{lab['title']}' is now {'Published' if new_state else 'Draft (hidden)'}.")
-    return RedirectResponse(url="/admin?tab=labs", status_code=303)
+    return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
 @app.post("/admin/labs/{lab_id}/delete")
@@ -1671,7 +1738,7 @@ async def admin_create_step(
     clean_title = title.strip()
     if not clean_title:
         set_flash(request, "error", "Step title is required.")
-        return RedirectResponse(url="/admin?tab=labs", status_code=303)
+        return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
     clean_check = check_type if check_type in VALID_CHECK_TYPES else "manual_confirm"
     clean_order = max(1, int(step_order or 1))
@@ -1692,7 +1759,64 @@ async def admin_create_step(
         conn.commit()
 
     set_flash(request, "success", f"Step '{clean_title}' added.")
-    return RedirectResponse(url="/admin?tab=labs", status_code=303)
+    return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
+
+
+@app.post("/admin/labs/{lab_id}/steps/{step_id}/edit")
+async def admin_edit_step(
+    request: Request,
+    lab_id: int,
+    step_id: int,
+    step_order: int = Form(1),
+    title: str = Form(...),
+    instructions: str = Form(""),
+    check_type: str = Form("manual_confirm"),
+    check_target: str = Form(""),
+    points: int = Form(10),
+):
+    user = get_current_user(request)
+    if not user or not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin access required.")
+
+    clean_title = title.strip()
+    if not clean_title:
+        set_flash(request, "error", "Step title is required.")
+        return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
+
+    clean_check = check_type if check_type in VALID_CHECK_TYPES else "manual_confirm"
+    clean_order = max(1, int(step_order or 1))
+    clean_points = max(1, min(1000, int(points or 10)))
+
+    with get_conn() as conn:
+        with get_cursor(conn) as cur:
+            cur.execute(
+                f"SELECT id FROM lab_steps WHERE id = {PH} AND lab_id = {PH}",
+                (step_id, lab_id),
+            )
+            if cur.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Step not found.")
+            cur.execute(
+                f"""
+                UPDATE lab_steps
+                SET step_order = {PH}, title = {PH}, instructions = {PH},
+                    check_type = {PH}, check_target = {PH}, points = {PH}
+                WHERE id = {PH} AND lab_id = {PH}
+                """,
+                (
+                    clean_order,
+                    clean_title,
+                    instructions.strip(),
+                    clean_check,
+                    check_target.strip(),
+                    clean_points,
+                    step_id,
+                    lab_id,
+                ),
+            )
+        conn.commit()
+
+    set_flash(request, "success", f"Step '{clean_title}' updated.")
+    return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
 @app.post("/admin/labs/{lab_id}/steps/{step_id}/delete")
@@ -1709,7 +1833,7 @@ async def admin_delete_step(request: Request, lab_id: int, step_id: int):
         conn.commit()
 
     set_flash(request, "success", "Step deleted.")
-    return RedirectResponse(url="/admin?tab=labs", status_code=303)
+    return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
 @app.get("/admin/export")
