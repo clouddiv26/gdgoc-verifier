@@ -74,6 +74,21 @@ _db_initialized = False
 _user_has_username_col = False
 _user_has_full_name_col = False
 
+TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "")
+
+async def verify_turnstile(token: str) -> bool:
+    if not TURNSTILE_SECRET_KEY:
+        return True
+    if not token:
+        return False
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        resp = await client.post(
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            data={"secret": TURNSTILE_SECRET_KEY, "response": token},
+        )
+        return resp.json().get("success", False)
+
+
 oauth = OAuth()
 if GOOGLE_OAUTH_ENABLED:
     oauth.register(
