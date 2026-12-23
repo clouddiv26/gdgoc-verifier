@@ -30,8 +30,16 @@ try:
 except ImportError:  # pragma: no cover
     psycopg = None
     dict_row = None
-    
+
 import time
+
+from datetime import datetime, timezone, timedelta
+
+WIB = timezone(timedelta(hours=7))
+
+def now_wib_str() -> str:
+    return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
+
 
 _labs_cache = {"data": None, "expires": 0}
 
