@@ -24,6 +24,38 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.middleware.sessions import SessionMiddleware
 
+TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY", "")
+TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "")
+
+async def verify_turnstile(token: str) -> bool:
+    if not TURNSTILE_SECRET_KEY:
+        return True  # bypass otomatis kalau secret key belum diset di lokal
+    if not token:
+        return False
+    async with httpx.AsyncClient() as client:
+        res = await client.post(
+            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+            data={
+                "secret": TURNSTILE_SECRET_KEY,
+                "response": token,
+            },
+            timeout=10.0,
+        )
+        return res.json().get("success", False)
+
+    @app.get("/", response_class=HTMLResponse)
+    async def home(request: Request):
+        return templates.TemplateResponse(
+        "index.html",
+        {
+            "request": request,
+            "turnstile_site_key": TURNSTILE_SITE_KEY,
+            # ...context kamu yang lain tetap biarkan di sini
+        },
+    )
+
+
+
 try:
     import psycopg
     from psycopg.rows import dict_row
