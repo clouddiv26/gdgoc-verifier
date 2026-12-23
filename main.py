@@ -970,6 +970,10 @@ templates.env.filters["fmt_ts"] = format_timestamp
 templates.env.filters["render_md"] = render_md_filter
 templates.env.globals["CHECK_TYPE_LABELS"] = CHECK_TYPE_LABELS
 
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    return RedirectResponse(url="/static/gdglogo.svg")
+
 
 @app.get("/api/health")
 async def health():
