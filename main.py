@@ -9,7 +9,7 @@ import secrets
 import sqlite3
 import string
 from contextlib import asynccontextmanager, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -24,38 +24,6 @@ from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 from starlette.middleware.sessions import SessionMiddleware
 
-TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY", "")
-TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "")
-
-async def verify_turnstile(token: str) -> bool:
-    if not TURNSTILE_SECRET_KEY:
-        return True  # bypass otomatis kalau secret key belum diset di lokal
-    if not token:
-        return False
-    async with httpx.AsyncClient() as client:
-        res = await client.post(
-            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-            data={
-                "secret": TURNSTILE_SECRET_KEY,
-                "response": token,
-            },
-            timeout=10.0,
-        )
-        return res.json().get("success", False)
-
-    @app.get("/", response_class=HTMLResponse)
-    async def home(request: Request):
-        return templates.TemplateResponse(
-        "index.html",
-        {
-            "request": request,
-            "turnstile_site_key": TURNSTILE_SITE_KEY,
-            # ...context kamu yang lain tetap biarkan di sini
-        },
-    )
-
-
-
 try:
     import psycopg
     from psycopg.rows import dict_row
@@ -63,9 +31,8 @@ except ImportError:  # pragma: no cover
     psycopg = None
     dict_row = None
 
-from datetime import datetime, timezone, timedelta
-
 WIB = timezone(timedelta(hours=7))
+
 
 def now_wib_str() -> str:
     return datetime.now(WIB).strftime("%Y-%m-%d %H:%M:%S")
@@ -80,6 +47,10 @@ ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 GOOGLE_OAUTH_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
+
+# Cloudflare Turnstile Keys
+TURNSTILE_SITE_KEY = os.getenv("TURNSTILE_SITE_KEY", "").strip()
+TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "").strip()
 
 RAW_DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if RAW_DATABASE_URL.startswith("postgres://"):
@@ -106,19 +77,24 @@ _db_initialized = False
 _user_has_username_col = False
 _user_has_full_name_col = False
 
-TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY", "")
 
 async def verify_turnstile(token: str) -> bool:
     if not TURNSTILE_SECRET_KEY:
-        return True
+        return True  # bypass otomatis kalau secret key belum diset di lokal
     if not token:
         return False
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        resp = await client.post(
-            "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-            data={"secret": TURNSTILE_SECRET_KEY, "response": token},
-        )
-        return resp.json().get("success", False)
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(
+                "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+                data={
+                    "secret": TURNSTILE_SECRET_KEY,
+                    "response": token,
+                },
+            )
+            return bool(resp.json().get("success", False))
+    except httpx.HTTPError:
+        return False
 
 
 oauth = OAuth()
@@ -770,7 +746,7 @@ def render_md_filter(value: str | None) -> Markup:
 
 
 def _upsert_step_progress(cur, user_id: int, lab_id: int, step_id: int, status: str, notes: str) -> str:
-    now_dt = datetime.now(timezone.utc).replace(tzinfo=None)
+    now_dt = datetime.now(WIB).replace(tzinfo=None)
     now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
     if USE_POSTGRES:
         cur.execute(
@@ -1025,6 +1001,7 @@ templates.env.filters["fmt_ts"] = format_timestamp
 templates.env.filters["render_md"] = render_md_filter
 templates.env.globals["CHECK_TYPE_LABELS"] = CHECK_TYPE_LABELS
 
+
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return RedirectResponse(url="/static/gdglogo.svg")
@@ -1037,6 +1014,7 @@ async def health():
             "status": "ok",
             "database": "postgres" if USE_POSTGRES else "sqlite",
             "google_oauth": GOOGLE_OAUTH_ENABLED,
+            "turnstile_enabled": bool(TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY),
         }
     )
 
@@ -1052,6 +1030,7 @@ async def index(request: Request, tab: str = "login"):
         context={
             "active_tab": "register" if tab == "register" else "login",
             "google_oauth_enabled": GOOGLE_OAUTH_ENABLED,
+            "turnstile_site_key": TURNSTILE_SITE_KEY,
             "flash": pop_flash(request),
         },
     )
@@ -1065,7 +1044,12 @@ async def register(
     name: str = Form(""),
     full_name: str = Form(""),
     username: str = Form(""),
+    cf_turnstile_response: str = Form("", alias="cf-turnstile-response"),
 ):
+    if not await verify_turnstile(cf_turnstile_response):
+        set_flash(request, "error", "Verifikasi keamanan Cloudflare Turnstile gagal. Silakan centang ulang.")
+        return RedirectResponse(url="/?tab=register", status_code=303)
+
     ensure_db_initialized()
     clean_email = email.strip().lower()
     clean_name = (name or full_name or username or clean_email.split("@")[0]).strip()
@@ -1110,7 +1094,12 @@ async def login(
     email: str = Form(""),
     username: str = Form(""),
     password: str = Form(...),
+    cf_turnstile_response: str = Form("", alias="cf-turnstile-response"),
 ):
+    if not await verify_turnstile(cf_turnstile_response):
+        set_flash(request, "error", "Verifikasi keamanan Cloudflare Turnstile gagal. Silakan centang ulang.")
+        return RedirectResponse(url="/?tab=login", status_code=303)
+
     ensure_db_initialized()
     login_id = (identifier or email or username).strip()
     if not login_id or not password:
