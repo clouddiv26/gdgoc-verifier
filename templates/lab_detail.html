@@ -431,6 +431,17 @@
       }
       return false;
     }
+
+    function handleVerifyClick(btn) {
+  btn.disabled = true;
+  const originalText = btn.innerText;
+  btn.innerText = "Checking...";
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.innerText = originalText;
+  }, 5000);
+}
+
   </script>
 </body>
 </html>

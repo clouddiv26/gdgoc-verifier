@@ -30,6 +30,19 @@ try:
 except ImportError:  # pragma: no cover
     psycopg = None
     dict_row = None
+    
+import time
+
+_labs_cache = {"data": None, "expires": 0}
+
+def get_cached_labs(fetch_fn, ttl=60):
+    now = time.time()
+    if _labs_cache["data"] is not None and now < _labs_cache["expires"]:
+        return _labs_cache["data"]
+    data = fetch_fn()
+    _labs_cache["data"] = data
+    _labs_cache["expires"] = now + ttl
+    return data
 
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
