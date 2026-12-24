@@ -167,7 +167,7 @@
         </div>
       </div>
 
-      <!-- Result Summary (Score / Rank / Stamp) -->
+      <!-- Result Summary (Score / Rank) -->
       <div id="result-summary" class="mt-5 rounded-2xl border border-slate-200 bg-slate-50/70 px-5 py-4 {% if not latest_verification %}hidden{% endif %}">
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -182,13 +182,6 @@
             <div class="mt-1 text-xs text-slate-500">
               {{ user.name }} • <span id="result-time">{{ latest_verification.created_at if latest_verification else '' }}</span>
             </div>
-          </div>
-          <div
-            id="stamp"
-            class="rotate-[-6deg] rounded-lg border-2 px-4 py-2 text-center {% if latest_verification and latest_verification.all_passed %}border-emerald-500 text-emerald-700{% else %}border-amber-500 text-amber-700{% endif %}"
-          >
-            <div id="stamp-title" class="text-lg font-extrabold italic leading-none">{{ 'shipcheck' if latest_verification and latest_verification.all_passed else 'needs work' }}</div>
-            <div class="mt-1 text-[10px] font-bold uppercase tracking-widest opacity-80">Shipcheck</div>
           </div>
         </div>
       </div>
@@ -446,13 +439,6 @@
       document.getElementById('score-badge').textContent = `${scoreSoFar}/${data.total_checks}`;
       document.getElementById('rank-text').textContent = data.rank ? `Rank #${data.rank}` : 'Rank #–';
       document.getElementById('result-time').textContent = data.submitted_at || '';
-      const stamp = document.getElementById('stamp');
-      const stampTitle = document.getElementById('stamp-title');
-      const allPassed = data.passed_count >= data.total_checks && data.total_checks > 0;
-      stampTitle.textContent = allPassed ? 'shipcheck' : 'needs work';
-      stamp.className = 'rotate-[-6deg] rounded-lg border-2 px-4 py-2 text-center ' + (
-        allPassed ? 'border-emerald-500 text-emerald-700' : 'border-amber-500 text-amber-700'
-      );
       document.getElementById('verify-domain').textContent = (data.deployed_url || document.getElementById('deployed_url').value || '')
         .replace(/^https?:\/\//, '').replace(/\/$/, '');
     }

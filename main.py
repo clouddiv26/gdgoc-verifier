@@ -2158,7 +2158,6 @@ async def verify_lab(
                 "submitted_at": now_str,
                 "next_allowed_at": next_allowed_at,
                 "cooldown_seconds": RATE_LIMIT_SECONDS,
-                "stamp": "shipcheck" if all_passed else "needs work",
             }
         )
 
