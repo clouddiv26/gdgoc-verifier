@@ -56,13 +56,19 @@
       <div class="flex items-center gap-2 sm:gap-3">
         <div class="hidden text-right lg:block">
           <div class="text-xs font-bold text-slate-900">{{ user.name }}</div>
-          <div class="text-[11px] text-slate-500">{{ user.email }}</div>
+          <div class="text-[11px] text-slate-500">{{ user.email }}{% if user.username %} • @{{ user.username }}{% endif %}</div>
         </div>
         <a
           href="/leaderboard"
           class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
         >
           Leaderboard
+        </a>
+        <a
+          href="/profile"
+          class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+        >
+          Profile
         </a>
         <a
           href="https://free-tunnels.eepiswlan.ai.id"

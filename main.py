@@ -234,6 +234,24 @@ def generate_unique_slug(cur, title: str) -> str:
         idx += 1
 
 
+def _generate_unique_username(cur, email: str, exclude_user_id: int | None = None) -> str:
+    base = (re.sub(r"[^a-zA-Z0-9_.-]+", "", (email or "").split("@")[0]) or "user")[:24]
+    candidate = base
+    counter = 1
+    while True:
+        if exclude_user_id is None:
+            cur.execute(f"SELECT id FROM users WHERE LOWER(username) = LOWER({PH})", (candidate,))
+        else:
+            cur.execute(
+                f"SELECT id FROM users WHERE LOWER(username) = LOWER({PH}) AND id <> {PH}",
+                (candidate, exclude_user_id),
+            )
+        if cur.fetchone() is None:
+            return candidate
+        counter += 1
+        candidate = f"{base}{counter}"
+
+
 def _insert_user(
     cur,
     *,
@@ -256,17 +274,8 @@ def _insert_user(
     ]
 
     if _user_has_username_col:
-        base_un = re.sub(r"[^a-zA-Z0-9_.-]+", "", email.split("@")[0]) or "user"
-        un_candidate = base_un
-        counter = 1
-        while True:
-            cur.execute(f"SELECT id FROM users WHERE LOWER(username) = LOWER({PH})", (un_candidate,))
-            if cur.fetchone() is None:
-                break
-            counter += 1
-            un_candidate = f"{base_un}{counter}"
         cols.append("username")
-        vals.append(un_candidate)
+        vals.append(_generate_unique_username(cur, email))
 
     if _user_has_full_name_col:
         cols.append("full_name")
@@ -700,8 +709,12 @@ def init_db() -> None:
             cur.execute(create_device_boots)
 
             user_cols = _get_table_columns(cur, "users")
-            _user_has_username_col = "username" in user_cols
             _user_has_full_name_col = "full_name" in user_cols
+
+            if "username" not in user_cols:
+                cur.execute("ALTER TABLE users ADD COLUMN username TEXT")
+                user_cols.add("username")
+            _user_has_username_col = True
 
             if "name" not in user_cols:
                 cur.execute("ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''")
@@ -719,6 +732,16 @@ def init_db() -> None:
                 cur.execute("ALTER TABLE users ADD COLUMN deployed_url TEXT NOT NULL DEFAULT ''")
             if USE_POSTGRES:
                 cur.execute("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL")
+
+            cur.execute("SELECT id, email, username FROM users ORDER BY id ASC")
+            for existing_user in rows_to_dicts(cur.fetchall()):
+                if (existing_user.get("username") or "").strip():
+                    continue
+                candidate = _generate_unique_username(cur, existing_user.get("email") or "")
+                cur.execute(
+                    f"UPDATE users SET username = {PH} WHERE id = {PH}",
+                    (candidate, int(existing_user["id"])),
+                )
 
             sub_cols = _get_table_columns(cur, "submissions")
             if "lab_id" not in sub_cols:
@@ -777,7 +800,8 @@ def get_current_user(request: Request) -> dict[str, Any] | None:
         with get_cursor(conn) as cur:
             cur.execute(
                 f"""
-                SELECT id, name, email, google_id, challenge_code, deployed_url, is_admin, created_at
+                SELECT id, name, username, email, password_hash, google_id, challenge_code, deployed_url,
+                       is_admin, created_at
                 FROM users
                 WHERE id = {PH}
                 """,
@@ -787,6 +811,9 @@ def get_current_user(request: Request) -> dict[str, Any] | None:
             if user:
                 user["is_admin"] = bool(user["is_admin"])
                 user["name"] = user["name"] or user["email"].split("@")[0]
+                user["username"] = user.get("username") or user["email"].split("@")[0]
+                user["has_password"] = bool(user.get("password_hash"))
+                user.pop("password_hash", None)
             return user
 
 
@@ -1702,6 +1729,106 @@ async def update_deployed_url(
     else:
         set_flash(request, "success", "Deployed URL cleared.")
     return RedirectResponse(url=target_redirect, status_code=303)
+
+
+@app.get("/profile", response_class=HTMLResponse)
+async def profile_page(request: Request):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/", status_code=303)
+    return templates.TemplateResponse(
+        request=request,
+        name="profile.html",
+        context={
+            "user": user,
+            "flash": pop_flash(request),
+        },
+    )
+
+
+@app.post("/profile")
+async def update_profile(
+    request: Request,
+    name: str = Form(""),
+    username: str = Form(""),
+    current_password: str = Form(""),
+    new_password: str = Form(""),
+    confirm_password: str = Form(""),
+):
+    user = get_current_user(request)
+    if not user:
+        return RedirectResponse(url="/", status_code=303)
+
+    clean_name = name.strip()
+    clean_username = username.strip()
+    if not clean_name:
+        set_flash(request, "error", "Nama wajib diisi.")
+        return RedirectResponse(url="/profile", status_code=303)
+    if len(clean_name) > 100:
+        set_flash(request, "error", "Nama maksimal 100 karakter.")
+        return RedirectResponse(url="/profile", status_code=303)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", clean_username):
+        set_flash(
+            request,
+            "error",
+            "Username harus 3-30 karakter dan hanya boleh berisi huruf, angka, titik, underscore, atau dash.",
+        )
+        return RedirectResponse(url="/profile", status_code=303)
+
+    update_password = False
+    with get_conn() as conn:
+        with get_cursor(conn) as cur:
+            cur.execute(
+                f"SELECT id FROM users WHERE LOWER(username) = LOWER({PH}) AND id <> {PH}",
+                (clean_username, int(user["id"])),
+            )
+            if cur.fetchone() is not None:
+                set_flash(request, "error", "Username sudah dipakai. Pilih username lain.")
+                return RedirectResponse(url="/profile", status_code=303)
+
+            cur.execute(f"SELECT password_hash FROM users WHERE id = {PH}", (int(user["id"]),))
+            row = row_to_dict(cur.fetchone())
+            stored_hash = row.get("password_hash") if row else None
+
+            if not stored_hash and new_password:
+                set_flash(request, "error", "Akun ini menggunakan Google Sign-In; password tidak dapat diubah di sini.")
+                return RedirectResponse(url="/profile", status_code=303)
+
+            if stored_hash and new_password:
+                if len(new_password) < 4:
+                    set_flash(request, "error", "Password baru minimal 4 karakter.")
+                    return RedirectResponse(url="/profile", status_code=303)
+                if new_password != confirm_password:
+                    set_flash(request, "error", "Konfirmasi password baru tidak cocok.")
+                    return RedirectResponse(url="/profile", status_code=303)
+                if not current_password or not verify_password(current_password, stored_hash):
+                    set_flash(request, "error", "Password saat ini salah.")
+                    return RedirectResponse(url="/profile", status_code=303)
+                update_password = True
+
+            if update_password:
+                cur.execute(
+                    f"UPDATE users SET name = {PH}, username = {PH}, password_hash = {PH} WHERE id = {PH}",
+                    (clean_name, clean_username, hash_password(new_password), int(user["id"])),
+                )
+            else:
+                cur.execute(
+                    f"UPDATE users SET name = {PH}, username = {PH} WHERE id = {PH}",
+                    (clean_name, clean_username, int(user["id"])),
+                )
+            if _user_has_full_name_col:
+                cur.execute(
+                    f"UPDATE users SET full_name = {PH} WHERE id = {PH}",
+                    (clean_name, int(user["id"])),
+                )
+        conn.commit()
+
+    set_flash(
+        request,
+        "success",
+        "Profil dan password berhasil diperbarui." if update_password else "Profil berhasil diperbarui.",
+    )
+    return RedirectResponse(url="/profile", status_code=303)
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
