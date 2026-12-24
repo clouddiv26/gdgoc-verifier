@@ -328,14 +328,14 @@ DEFAULT_LAB_CHECKS = [
     (
         5,
         "Identitas Aplikasi",
-        "Aplikasi menampilkan identitas unik milikmu dan tidak dipakai bersama peserta lain.",
+        "Aplikasi menampilkan identitas unik milikmu. Pastikan kode ini tidak dipakai bersama peserta lain.",
         "status_token_boot",
         "/api/status",
         1,
     ),
     (
         6,
-        "Jaringan Aman",
+        "Cloudflare Tunnel",
         "Akses web berjalan melalui jaringan perlindungan Cloudflare.",
         "cloudflare_edge",
         "",
@@ -348,8 +348,8 @@ LEGACY_DEFAULT_TITLE_MAP = {
     "No .env / .git Leak": ("Keamanan Dasar", "Berkas internal dan riwayat proyek tidak terbuka untuk publik."),
     "App Debug Off": ("Mode Produksi", "Aplikasi berjalan dalam mode produksi tanpa membocorkan detail error internal."),
     "Allowed Origin": ("Kontrol Akses", "Hanya alamat yang diizinkan yang dapat mengakses layanan aplikasi."),
-    "Token & Boot ID": ("Identitas Aplikasi", "Aplikasi menampilkan identitas unik milikmu dan tidak dipakai bersama peserta lain."),
-    "Cloudflare Edge": ("Jaringan Aman", "Akses web berjalan melalui jaringan perlindungan Cloudflare."),
+    "Token & Boot ID": ("Identitas Aplikasi", "Aplikasi menampilkan identitas unik milikmu. Pastikan kode ini tidak dipakai bersama peserta lain."),
+    "Cloudflare Edge": ("Cloudflare Tunnel", "Akses web berjalan melalui jaringan perlindungan Cloudflare."),
 }
 
 
