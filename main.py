@@ -75,12 +75,12 @@ VALID_DIFFICULTIES = ("Beginner", "Intermediate", "Advanced")
 RATE_LIMIT_SECONDS = 300
 
 CHECK_TYPE_LABELS = {
-    "http_200": "Link Responds",
-    "env_git_exposed": "No .env / .git Leak",
-    "app_debug": "App Debug Off",
-    "allowed_origin": "Allowed Origin",
-    "status_token_boot": "Token & Boot ID",
-    "cloudflare_edge": "Cloudflare Edge",
+    "http_200": "Web Normal",
+    "env_git_exposed": "Keamanan Dasar",
+    "app_debug": "Mode Produksi",
+    "allowed_origin": "Kontrol Akses",
+    "status_token_boot": "Identitas Aplikasi",
+    "cloudflare_edge": "Jaringan Aman",
 }
 
 LEGACY_CHECK_TYPE_MAP = {
@@ -286,53 +286,62 @@ DEFAULT_LAB_SLUG = "study-jam-1-build-and-ship"
 DEFAULT_LAB_CHECKS = [
     (
         1,
-        "Link Responds",
-        "Domain dapat diakses publik dan mengembalikan HTTP 200 OK.",
+        "Web Normal",
+        "Halaman web bisa diakses publik dan tampil dengan normal.",
         "http_200",
         "",
         1,
     ),
     (
         2,
-        "No .env / .git Leak",
-        "Pastikan `/backend/.env`, `/.git/config`, dan `/.git/HEAD` tidak dapat diakses publik (harus 404/403).",
+        "Keamanan Dasar",
+        "Berkas internal dan riwayat proyek tidak terbuka untuk publik.",
         "env_git_exposed",
         "",
         1,
     ),
     (
         3,
-        "App Debug Off",
-        "Pastikan `APP_DEBUG=false` di backend/.env — halaman error tidak boleh membocorkan stack trace.",
+        "Mode Produksi",
+        "Aplikasi berjalan dalam mode produksi tanpa membocorkan detail error internal.",
         "app_debug",
         "/api/transactions/999999999",
         1,
     ),
     (
         4,
-        "Allowed Origin",
-        "CORS tidak boleh wildcard `*` atau mengizinkan origin asing; cukup origin frontend sendiri.",
+        "Kontrol Akses",
+        "Hanya alamat yang diizinkan yang dapat mengakses layanan aplikasi.",
         "allowed_origin",
         "/api/status",
         1,
     ),
     (
         5,
-        "Token & Boot ID",
-        "Endpoint `/api/status` harus mengembalikan `token` yang sama dengan challenge code kamu (VERIFIER_TOKEN) dan `boot_id` yang unik (tidak dipakai peserta lain).",
+        "Identitas Aplikasi",
+        "Aplikasi menampilkan identitas unik milikmu dan tidak dipakai bersama peserta lain.",
         "status_token_boot",
         "/api/status",
         1,
     ),
     (
         6,
-        "Cloudflare Edge",
-        "Traffic web harus melewati Cloudflare Edge (header `cf-ray` atau `server: cloudflare`).",
+        "Jaringan Aman",
+        "Akses web berjalan melalui jaringan perlindungan Cloudflare.",
         "cloudflare_edge",
         "",
         1,
     ),
 ]
+
+LEGACY_DEFAULT_TITLE_MAP = {
+    "Link Responds": ("Web Normal", "Halaman web bisa diakses publik dan tampil dengan normal."),
+    "No .env / .git Leak": ("Keamanan Dasar", "Berkas internal dan riwayat proyek tidak terbuka untuk publik."),
+    "App Debug Off": ("Mode Produksi", "Aplikasi berjalan dalam mode produksi tanpa membocorkan detail error internal."),
+    "Allowed Origin": ("Kontrol Akses", "Hanya alamat yang diizinkan yang dapat mengakses layanan aplikasi."),
+    "Token & Boot ID": ("Identitas Aplikasi", "Aplikasi menampilkan identitas unik milikmu dan tidak dipakai bersama peserta lain."),
+    "Cloudflare Edge": ("Jaringan Aman", "Akses web berjalan melalui jaringan perlindungan Cloudflare."),
+}
 
 
 def _seed_default_lab(cur) -> None:
@@ -367,8 +376,19 @@ def _seed_default_lab(cur) -> None:
             )
             lab_id = int(cur.lastrowid)
 
-    cur.execute(f"SELECT id FROM lab_checks WHERE lab_id = {PH}", (lab_id,))
-    if cur.fetchone() is not None:
+    cur.execute(
+        f"SELECT id, title FROM lab_checks WHERE lab_id = {PH}",
+        (lab_id,),
+    )
+    existing_checks = rows_to_dicts(cur.fetchall())
+    if existing_checks:
+        for row in existing_checks:
+            mapped = LEGACY_DEFAULT_TITLE_MAP.get(row["title"])
+            if mapped is not None:
+                cur.execute(
+                    f"UPDATE lab_checks SET title = {PH}, description = {PH} WHERE id = {PH}",
+                    (mapped[0], mapped[1], int(row["id"])),
+                )
         return
 
     for order, check_title, description, check_type, check_target, points in DEFAULT_LAB_CHECKS:
@@ -1970,7 +1990,7 @@ async def verify_lab(
             "passed": bool(item["passed"]),
             "points": int(item.get("points") or 1),
             "http_status": item.get("http_status"),
-            "message": item.get("message") or "",
+            "message": "Passed" if item["passed"] else "Failed",
         }
         for item in results
     ]
