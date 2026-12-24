@@ -75,12 +75,12 @@ VALID_DIFFICULTIES = ("Beginner", "Intermediate", "Advanced")
 RATE_LIMIT_SECONDS = 300
 
 CHECK_TYPE_LABELS = {
-    "http_200": "Web Normal",
-    "env_git_exposed": "Keamanan Dasar",
-    "app_debug": "Mode Produksi",
-    "allowed_origin": "Kontrol Akses",
-    "status_token_boot": "Identitas Aplikasi",
-    "cloudflare_edge": "Jaringan Aman",
+    "http_200": "Web Dapat Diakses",
+    "env_git_exposed": "File Internal Tidak Terekspos",
+    "app_debug": "Production Mode Aktif",
+    "allowed_origin": "Web Hanya Bisa Diakses Dari Alamat Tertentu",
+    "status_token_boot": "Token Valid",
+    "cloudflare_edge": "Menggunakan Cloudflare Tunnel",
 }
 
 LEGACY_CHECK_TYPE_MAP = {
