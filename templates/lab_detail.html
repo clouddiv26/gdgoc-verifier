@@ -121,6 +121,12 @@
           Leaderboard
         </a>
         <a
+          href="/profile"
+          class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+        >
+          Profile
+        </a>
+        <a
           href="https://free-tunnels.eepiswlan.ai.id"
           target="_blank"
           rel="noopener noreferrer"
@@ -195,10 +201,10 @@
           {% set msg_text = c.description %}
         {% elif c.initial_passed %}
           {% set row_state = 'passed' %}
-          {% set msg_text = c.initial_message %}
+          {% set msg_text = 'Passed' %}
         {% else %}
           {% set row_state = 'failed' %}
-          {% set msg_text = c.initial_message %}
+          {% set msg_text = 'Failed' %}
         {% endif %}
         <div
           class="check-row row-{{ row_state }}"
@@ -363,7 +369,7 @@
         stateEl.textContent = '';
         scoreEl.textContent = passed ? '1' : '0';
         scoreEl.className = 'check-score w-6 shrink-0 text-right font-mono text-sm font-bold ' + (passed ? 'text-emerald-600' : 'text-rose-600');
-        msgEl.textContent = options.message || '';
+        msgEl.textContent = passed ? 'Passed' : 'Failed';
         msgEl.className = 'check-message mt-1.5 text-xs leading-relaxed sm:pl-[186px] ' + (passed ? 'text-emerald-700' : 'text-rose-600');
       }
     }
@@ -495,16 +501,7 @@
       document.getElementById('result-actions').classList.add('hidden');
       document.getElementById('score-badge').textContent = `0/${TOTAL_CHECKS}`;
       document.getElementById('verify-domain').textContent = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-
-      let checkingIdx = 0;
       setRowState(rows[0], 'checking');
-      const cycle = setInterval(() => {
-        rows.forEach((row) => {
-          if (row.dataset.state === 'checking') setRowState(row, 'queued');
-        });
-        checkingIdx = (checkingIdx + 1) % rows.length;
-        setRowState(rows[checkingIdx], 'checking');
-      }, 650);
 
       const form = document.getElementById('verify-form');
       const fd = new FormData();
@@ -521,7 +518,6 @@
           },
           body: fd,
         });
-        clearInterval(cycle);
         if (resp.status === 401) {
           window.location.href = '/';
           return false;
@@ -543,7 +539,6 @@
         startCooldown();
         resetTurnstile();
       } catch (err) {
-        clearInterval(cycle);
         rows.forEach((row) => setRowState(row, 'queued'));
         showError('Network error while verifying. Please try again.');
         resetTurnstile();

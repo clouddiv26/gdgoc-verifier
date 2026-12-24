@@ -80,6 +80,12 @@
           Leaderboard
         </a>
         <a
+          href="/profile"
+          class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+        >
+          Profile
+        </a>
+        <a
           href="/dashboard"
           class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
         >
@@ -229,8 +235,42 @@
               data-search="{{ (p.name ~ ' ' ~ p.email ~ ' ' ~ p.challenge_code ~ ' ' ~ (p.deployed_url or ''))|lower }}"
             >
               <td class="whitespace-nowrap px-5 py-3.5">
-                <div class="text-sm font-bold text-slate-900">{{ p.name }}</div>
+                <div class="flex items-center gap-2">
+                  <div class="text-sm font-bold text-slate-900">{{ p.name }}</div>
+                  <button
+                    type="button"
+                    onclick="toggleEditPanel('edit-name-{{ p.id }}')"
+                    class="rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 transition hover:bg-sky-100"
+                  >
+                    Edit nama
+                  </button>
+                </div>
                 <div class="text-xs text-slate-500">{{ p.email }}</div>
+                <form
+                  id="edit-name-{{ p.id }}"
+                  method="post"
+                  action="/admin/participants/{{ p.id }}/name"
+                  class="mt-2 hidden"
+                  onsubmit="return confirm('Ubah nama peserta ini? Pastikan ejaan sudah benar untuk sertifikat.');"
+                >
+                  <div class="flex items-center gap-1.5">
+                    <input
+                      name="name"
+                      type="text"
+                      required
+                      minlength="2"
+                      maxlength="100"
+                      value="{{ p.name }}"
+                      class="w-48 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-emerald-500 focus:bg-white"
+                    />
+                    <button
+                      type="submit"
+                      class="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-emerald-700"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                </form>
               </td>
               <td class="whitespace-nowrap px-5 py-3.5">
                 <code class="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-xs font-semibold text-emerald-700">
