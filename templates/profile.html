@@ -75,31 +75,32 @@
 
     <div>
       <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">Edit Profil</h1>
-      <p class="mt-1 text-sm text-slate-500">Ubah nama tampilan, username untuk login, dan password akunmu.</p>
+      <p class="mt-1 text-sm text-slate-500">Ubah nama lengkap untuk sertifikat, username untuk login, dan password akunmu.</p>
     </div>
 
     <section class="soft-card rounded-3xl border border-slate-200 bg-white p-6 sm:p-8">
-      <form method="post" action="/profile" class="space-y-5">
+      <form id="profile-form" method="post" action="/profile" class="space-y-5" data-initial-name="{{ user.name }}">
         <div class="grid gap-4 sm:grid-cols-2">
           <div>
             <label for="profile-name" class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">
-              Nama <span class="text-rose-500">*</span>
+              Nama Lengkap <span class="text-slate-400">(untuk sertifikat &amp; leaderboard)</span>
             </label>
             <input
               id="profile-name"
               name="name"
               type="text"
               required
+              minlength="2"
               maxlength="100"
               value="{{ user.name }}"
               class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
             />
-            <p class="mt-1 text-[11px] text-slate-500">Nama ini tampil di leaderboard.</p>
+            <p class="mt-1 text-[11px] text-slate-500">Tulis nama lengkap sesuai identitas/ejaan yang diinginkan di sertifikat. Nama ini juga tampil di leaderboard.</p>
           </div>
 
           <div>
             <label for="profile-username" class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600">
-              Username <span class="text-rose-500">*</span>
+              Username <span class="text-slate-400">(untuk login)</span>
             </label>
             <input
               id="profile-username"
@@ -193,6 +194,16 @@
           {% endif %}
         </div>
 
+        <div id="name-confirm-box" class="hidden rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <label class="flex items-start gap-2.5 text-xs text-amber-900">
+            <input id="confirm-name" name="confirm_name" type="checkbox" value="1" class="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500" />
+            <span>
+              <strong>Nama untuk sertifikat sudah benar.</strong>
+              Saya sudah memeriksa ejaan nama lengkap di atas dan yakin nama ini yang akan dicetak di sertifikat.
+            </span>
+          </label>
+        </div>
+
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
           <a href="/dashboard" class="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50">
             ← Kembali
@@ -204,6 +215,35 @@
       </form>
     </section>
   </main>
+
+  <script>
+    (function () {
+      const form = document.getElementById('profile-form');
+      const nameInput = document.getElementById('profile-name');
+      const confirmBox = document.getElementById('name-confirm-box');
+      const confirmInput = document.getElementById('confirm-name');
+      const initialName = form.dataset.initialName || '';
+
+      function syncNameConfirm() {
+        const changed = nameInput.value.trim() !== initialName.trim();
+        confirmBox.classList.toggle('hidden', !changed);
+        if (!changed) confirmInput.checked = false;
+      }
+
+      nameInput.addEventListener('input', syncNameConfirm);
+      syncNameConfirm();
+
+      form.addEventListener('submit', function (e) {
+        syncNameConfirm();
+        if (nameInput.value.trim() !== initialName.trim() && !confirmInput.checked) {
+          e.preventDefault();
+          confirmBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          confirmInput.focus();
+          alert('Centang konfirmasi bahwa nama untuk sertifikat sudah benar sebelum menyimpan.');
+        }
+      });
+    })();
+  </script>
 
   <footer class="border-t border-slate-200/80 bg-white/70">
     <div class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-slate-500 sm:px-8">

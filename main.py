@@ -1754,6 +1754,7 @@ async def update_profile(
     current_password: str = Form(""),
     new_password: str = Form(""),
     confirm_password: str = Form(""),
+    confirm_name: str = Form(""),
 ):
     user = get_current_user(request)
     if not user:
@@ -1762,10 +1763,31 @@ async def update_profile(
     clean_name = name.strip()
     clean_username = username.strip()
     if not clean_name:
-        set_flash(request, "error", "Nama wajib diisi.")
+        set_flash(request, "error", "Nama lengkap wajib diisi.")
+        return RedirectResponse(url="/profile", status_code=303)
+    if len(clean_name) < 2:
+        set_flash(request, "error", "Nama lengkap terlalu pendek. Gunakan nama lengkap untuk sertifikat.")
         return RedirectResponse(url="/profile", status_code=303)
     if len(clean_name) > 100:
         set_flash(request, "error", "Nama maksimal 100 karakter.")
+        return RedirectResponse(url="/profile", status_code=303)
+    if not re.search(r"[A-Za-z]", clean_name):
+        set_flash(request, "error", "Nama lengkap harus berisi huruf.")
+        return RedirectResponse(url="/profile", status_code=303)
+    if clean_name.lower() == clean_username.lower():
+        set_flash(
+            request,
+            "error",
+            "Nama lengkap tidak boleh sama dengan username. Gunakan nama asli/lengkap untuk sertifikat.",
+        )
+        return RedirectResponse(url="/profile", status_code=303)
+    name_changed = clean_name != (user.get("name") or "").strip()
+    if name_changed and confirm_name != "1":
+        set_flash(
+            request,
+            "error",
+            "Centang konfirmasi bahwa nama untuk sertifikat sudah benar sebelum menyimpan.",
+        )
         return RedirectResponse(url="/profile", status_code=303)
     if not re.fullmatch(r"[A-Za-z0-9_.-]{3,30}", clean_username):
         set_flash(
@@ -2359,6 +2381,41 @@ async def admin_panel(request: Request, tab: str = "overview", lab_id: int | Non
             "flash": pop_flash(request),
         },
     )
+
+
+@app.post("/admin/participants/{user_id}/name")
+async def admin_update_participant_name(request: Request, user_id: int, name: str = Form("")):
+    user = get_current_user(request)
+    if not user or not user["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin access required.")
+
+    clean_name = name.strip()
+    if not clean_name:
+        set_flash(request, "error", "Nama peserta wajib diisi.")
+        return RedirectResponse(url="/admin?tab=overview", status_code=303)
+    if len(clean_name) < 2:
+        set_flash(request, "error", "Nama peserta terlalu pendek.")
+        return RedirectResponse(url="/admin?tab=overview", status_code=303)
+    if len(clean_name) > 100:
+        set_flash(request, "error", "Nama peserta maksimal 100 karakter.")
+        return RedirectResponse(url="/admin?tab=overview", status_code=303)
+    if not re.search(r"[A-Za-z]", clean_name):
+        set_flash(request, "error", "Nama peserta harus berisi huruf.")
+        return RedirectResponse(url="/admin?tab=overview", status_code=303)
+
+    with get_conn() as conn:
+        with get_cursor(conn) as cur:
+            cur.execute(f"SELECT id, name FROM users WHERE id = {PH}", (user_id,))
+            target = row_to_dict(cur.fetchone())
+            if not target:
+                raise HTTPException(status_code=404, detail="Participant not found.")
+            cur.execute(f"UPDATE users SET name = {PH} WHERE id = {PH}", (clean_name, user_id))
+            if _user_has_full_name_col:
+                cur.execute(f"UPDATE users SET full_name = {PH} WHERE id = {PH}", (clean_name, user_id))
+        conn.commit()
+
+    set_flash(request, "success", f"Nama peserta diperbarui menjadi '{clean_name}'.")
+    return RedirectResponse(url="/admin?tab=overview", status_code=303)
 
 
 @app.post("/admin/labs")
