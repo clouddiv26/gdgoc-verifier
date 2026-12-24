@@ -59,6 +59,12 @@
           <div class="text-[11px] text-slate-500">{{ user.email }}</div>
         </div>
         <a
+          href="/leaderboard"
+          class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700"
+        >
+          Leaderboard
+        </a>
+        <a
           href="https://free-tunnels.eepiswlan.ai.id"
           target="_blank"
           rel="noopener noreferrer"
@@ -134,7 +140,7 @@
           </div>
 
           <p class="text-sm text-slate-600">
-            Embed this unique token in your app's main HTML page or <code class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">/api/status</code> endpoint so automated checks can verify it's yours.
+            Set <code class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">VERIFIER_TOKEN={{ user.challenge_code }}</code> di <code class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">backend/.env</code> agar endpoint <code class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-xs text-slate-800">/api/status</code> cocok dengan kode milikmu.
           </p>
         </div>
 
@@ -147,53 +153,6 @@
           />
         </div>
       </div>
-    </section>
-
-    <!-- Saved Deployed URL Bar -->
-    <section class="soft-card rounded-3xl border border-slate-200 bg-white p-5 sm:p-6">
-      <div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div class="flex-1">
-          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <label for="deployed_url" class="text-sm font-bold text-slate-900">
-              Saved Tunnel / Deployed URL
-            </label>
-            <a
-              href="https://free-tunnels.eepiswlan.ai.id"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="text-xs font-semibold text-emerald-700 hover:underline"
-            >
-              Need a domain? Open free-tunnels.eepiswlan.ai.id ↗
-            </a>
-          </div>
-          <form method="post" action="/profile/url" class="flex flex-col gap-2.5 sm:flex-row">
-            <input type="hidden" name="next_url" value="/dashboard" />
-            <input
-              id="deployed_url"
-              name="deployed_url"
-              type="url"
-              value="{{ user.deployed_url or '' }}"
-              placeholder="https://namamu.eepiswlan.ai.id"
-              class="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-mono text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-500/10"
-            />
-            <button
-              type="submit"
-              class="shrink-0 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 active:scale-[0.99]"
-            >
-              Save URL
-            </button>
-          </form>
-        </div>
-      </div>
-      {% if user.deployed_url %}
-      <div class="mt-3 flex items-center gap-2 text-xs text-slate-500">
-        <span class="h-2 w-2 rounded-full bg-emerald-500"></span>
-        <span>Active target:</span>
-        <a href="{{ user.deployed_url }}" target="_blank" rel="noopener noreferrer" class="font-mono font-semibold text-emerald-700 hover:underline">
-          {{ user.deployed_url }}
-        </a>
-      </div>
-      {% endif %}
     </section>
 
     <!-- Lab Catalog Grid -->
@@ -221,7 +180,7 @@
                   {{ lab.duration_minutes }} min
                 </span>
                 <span class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-600">
-                  {{ lab.total_points }} pts
+                  {{ lab.total_checks }} checks
                 </span>
               </div>
               {% if lab.all_passed %}
@@ -242,7 +201,7 @@
 
           <div class="mt-6 space-y-3 border-t border-slate-100 pt-4">
             <div class="flex items-center justify-between text-xs font-semibold">
-              <span class="text-slate-600">{{ lab.completed_count }}/{{ lab.total_steps }} steps completed</span>
+              <span class="text-slate-600">{{ lab.completed_count }}/{{ lab.total_checks }} checks passed</span>
               <span class="font-mono text-emerald-700">{{ lab.progress_pct }}%</span>
             </div>
             <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">

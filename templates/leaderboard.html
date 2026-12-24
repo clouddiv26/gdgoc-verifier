@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Leaderboard • GDGoC PENS Verifier</title>
+  <link rel="icon" type="image/svg+xml" href="/static/gdglogo.svg" />
+  <link rel="shortcut icon" href="/static/gdglogo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background-color: #f8fafc;
+      background-image:
+        radial-gradient(ellipse 60% 40% at 10% 0%, rgba(16, 185, 129, 0.09), transparent 60%),
+        radial-gradient(ellipse 50% 35% at 95% 0%, rgba(251, 191, 36, 0.07), transparent 55%);
+    }
+    .soft-card {
+      box-shadow: 0 12px 30px -18px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.03);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-900 font-sans antialiased selection:bg-emerald-100 selection:text-emerald-900">
+  <header class="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+    <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-8">
+      <a href="/" class="flex items-center gap-2.5">
+        <img
+          src="/static/cloud-mascot.png"
+          alt="Cloudy Mascot"
+          onerror="this.style.display='none'"
+          class="h-9 w-9 rounded-xl border border-emerald-200/80 bg-emerald-50 object-contain p-0.5"
+        />
+        <span class="text-base font-extrabold tracking-tight text-slate-900">
+          GDGoC PENS <span class="text-emerald-600">Verifier</span>
+        </span>
+        <span class="hidden rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 sm:inline-flex">
+          Leaderboard
+        </span>
+      </a>
+
+      <div class="flex items-center gap-2">
+        {% if user %}
+        <a href="/dashboard" class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700">
+          Dashboard
+        </a>
+        {% if user.is_admin %}
+        <a href="/admin" class="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100">
+          Admin Panel
+        </a>
+        {% endif %}
+        {% else %}
+        <a href="/" class="rounded-full bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-600/25 transition hover:bg-emerald-700">
+          Sign in
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto w-full max-w-5xl flex-1 space-y-5 px-5 py-8 sm:px-8">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-extrabold tracking-tight text-slate-900">Leaderboard</h1>
+        <p class="mt-1 text-sm text-slate-500">
+          Diurutkan berdasarkan poin tertinggi, lalu waktu pengumpulan paling awal. Bisa diakses publik.
+        </p>
+      </div>
+      {% if selected_lab %}
+      <div class="rounded-full border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-slate-600 shadow-sm">
+        {{ total_checks }} kategori • 1 poin/kategori
+      </div>
+      {% endif %}
+    </div>
+
+    {% if labs %}
+    <div class="soft-card flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-2.5">
+      {% for lab in labs %}
+      <a
+        href="/leaderboard?lab_id={{ lab.id }}"
+        class="inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition {% if lab.id == selected_lab_id %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100{% endif %}"
+      >
+        {{ lab.title }}
+      </a>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <section class="soft-card overflow-hidden rounded-3xl border border-slate-200 bg-white">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-6 py-4">
+        <div>
+          <h2 class="text-base font-extrabold text-slate-900">{{ selected_lab.title if selected_lab else 'Belum ada lab' }}</h2>
+          <p class="mt-0.5 text-xs text-slate-500">Peringkat terbaik tiap peserta (best score lebih dulu, lalu submit paling awal).</p>
+        </div>
+      </div>
+
+      {% if rows %}
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200/80 text-left text-sm">
+          <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-5 py-3">Rank</th>
+              <th class="px-5 py-3">Peserta</th>
+              <th class="px-5 py-3">Score</th>
+              <th class="px-5 py-3">Waktu Pengumpulan</th>
+              <th class="px-5 py-3">URL</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for row in rows %}
+            <tr class="transition hover:bg-slate-50/70 {% if user and row.user_id == user.id %}bg-emerald-50/40{% endif %}">
+              <td class="whitespace-nowrap px-5 py-3.5">
+                {% if row.rank == 1 %}
+                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 font-mono text-sm font-extrabold text-amber-800">#1</span>
+                {% elif row.rank == 2 %}
+                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 font-mono text-sm font-extrabold text-slate-700">#2</span>
+                {% elif row.rank == 3 %}
+                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-orange-100 font-mono text-sm font-extrabold text-orange-800">#3</span>
+                {% else %}
+                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-50 font-mono text-xs font-bold text-slate-500">#{{ row.rank }}</span>
+                {% endif %}
+              </td>
+              <td class="px-5 py-3.5">
+                <div class="text-sm font-bold text-slate-900">{{ row.user_name }}</div>
+                <div class="font-mono text-[11px] text-slate-500">{{ row.challenge_code }}</div>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <span class="font-mono text-sm font-extrabold text-emerald-700">{{ row.passed_count }}/{{ row.total_checks }}</span>
+                <span class="ml-1 text-[11px] font-semibold text-slate-400">({{ row.score }} pts)</span>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-500">{{ row.created_at }}</td>
+              <td class="px-5 py-3.5">
+                {% if row.deployed_url %}
+                <a href="{{ row.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] truncate font-mono text-xs font-semibold text-emerald-700 hover:underline">
+                  {{ row.deployed_url }}
+                </a>
+                {% else %}
+                <span class="text-xs text-slate-400">-</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="px-6 py-14 text-center">
+        <p class="text-sm font-semibold text-slate-600">Belum ada yang submit verifikasi untuk lab ini.</p>
+        <p class="mt-1 text-xs text-slate-400">Jadilah yang pertama dengan skor tertinggi!</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <p class="text-center text-xs text-slate-500">
+      Ingin masuk leaderboard?
+      <a href="/dashboard" class="font-semibold text-emerald-700 hover:underline">Buka lab</a> dan klik <strong>Check my progress</strong>.
+    </p>
+  </main>
+
+  <footer class="border-t border-slate-200/80 bg-white/70">
+    <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-5 py-4 text-xs text-slate-500 sm:px-8">
+      <span class="font-medium text-slate-600">GDGoC PENS &bull; Cloud Computing Division</span>
+      <span>Public Leaderboard</span>
+    </div>
+  </footer>
+</body>
+</html>

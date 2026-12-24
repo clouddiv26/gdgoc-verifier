@@ -74,6 +74,12 @@
       <!-- Actions -->
       <div class="flex items-center gap-2 sm:gap-2.5">
         <a
+          href="/leaderboard"
+          class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+        >
+          Leaderboard
+        </a>
+        <a
           href="/dashboard"
           class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
         >
@@ -141,7 +147,7 @@
           <span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
         </div>
         <div class="mt-2 font-mono text-3xl font-bold text-emerald-700">{{ stats.total_passed_participants }}</div>
-        <div class="mt-0.5 text-[11px] text-slate-600">Completed all steps in ≥1 lab</div>
+        <div class="mt-0.5 text-[11px] text-slate-600">All checks passed in ≥1 lab</div>
       </div>
 
       <div class="soft-card rounded-2xl border border-slate-200 bg-white p-5">
@@ -211,7 +217,7 @@
               <th class="px-5 py-3">Peserta</th>
               <th class="px-5 py-3">Challenge Code</th>
               <th class="px-5 py-3">Deployed URL</th>
-              <th class="px-5 py-3">Steps</th>
+              <th class="px-5 py-3">Checks</th>
               <th class="px-5 py-3">Labs Selesai</th>
               <th class="px-5 py-3">Status</th>
             </tr>
@@ -241,7 +247,7 @@
                 {% endif %}
               </td>
               <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs font-semibold text-slate-700">
-                {{ p.steps_done }}/{{ p.total_steps }}
+                {{ p.checks_done }}/{{ p.total_checks }}
               </td>
               <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs font-semibold text-slate-700">
                 {{ p.labs_done }}/{{ p.total_labs }}
@@ -355,7 +361,7 @@
                 {{ 'Published' if lab.is_published else 'Draft' }}
               </span>
               <span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">{{ lab.difficulty }}</span>
-              <span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[10px] text-slate-600">{{ lab.duration_minutes }} min • {{ lab.steps|length }} step • {{ lab.total_points }} pts</span>
+              <span class="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[10px] text-slate-600">{{ lab.duration_minutes }} min • {{ lab.checks|length }} checks • {{ lab.total_points }} pts</span>
             </div>
             <p class="mt-1 text-xs text-slate-500">{{ lab.description or 'Tidak ada deskripsi.' }}</p>
             <div class="mt-1 font-mono text-[11px] text-slate-400">slug: {{ lab.slug }}</div>
@@ -385,7 +391,7 @@
                 {{ 'Set to Draft' if lab.is_published else 'Publish Lab' }}
               </button>
             </form>
-            <form method="post" action="/admin/labs/{{ lab.id }}/delete" data-lab-title="{{ lab.title }}" onsubmit="return confirm('Hapus lab &quot;' + this.dataset.labTitle + '&quot; beserta seluruh langkah dan progres peserta?');">
+            <form method="post" action="/admin/labs/{{ lab.id }}/delete" data-lab-title="{{ lab.title }}" onsubmit="return confirm('Hapus lab &quot;' + this.dataset.labTitle + '&quot; beserta seluruh checks, verifikasi, dan progres peserta?');">
               <button type="submit" class="rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100">
                 Delete Lab
               </button>
@@ -434,19 +440,19 @@
         </div>
 
         <div class="p-6 space-y-5">
-          <!-- Step List -->
-          {% if lab.steps %}
+          <!-- Check List -->
+          {% if lab.checks %}
           <details open class="space-y-2.5">
             <summary class="cursor-pointer select-none text-xs font-bold uppercase tracking-wider text-slate-500">
-              Daftar Langkah ({{ lab.steps|length }})
+              Daftar Checks ({{ lab.checks|length }})
             </summary>
             <div class="mt-3 space-y-2.5">
-              {% for st in lab.steps %}
+              {% for st in lab.checks %}
               <div class="rounded-2xl border border-slate-200/80 bg-white p-4 transition hover:border-slate-300">
                 <div class="flex flex-wrap items-start justify-between gap-3">
                   <div class="flex min-w-0 flex-1 items-start gap-3">
                     <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 font-mono text-xs font-bold text-white">
-                      {{ st.step_order }}
+                      {{ st.check_order }}
                     </span>
                     <div class="min-w-0 flex-1">
                       <div class="text-sm font-bold text-slate-900">{{ st.title }}</div>
@@ -455,10 +461,10 @@
                         {% if st.check_target %}
                         <span class="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-slate-600">target: {{ st.check_target }}</span>
                         {% endif %}
-                        <span class="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono font-semibold text-amber-800">{{ st.points }} pts</span>
+                        <span class="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 font-mono font-semibold text-amber-800">1 pt</span>
                       </div>
-                      {% if st.instructions %}
-                      <p class="mt-2 line-clamp-2 whitespace-pre-line text-xs text-slate-500">{{ st.instructions }}</p>
+                      {% if st.description %}
+                      <p class="mt-2 line-clamp-2 whitespace-pre-line text-xs text-slate-500">{{ st.description }}</p>
                       {% endif %}
                     </div>
                   </div>
@@ -470,7 +476,7 @@
                     >
                       Edit
                     </button>
-                    <form method="post" action="/admin/labs/{{ lab.id }}/steps/{{ st.id }}/delete" onsubmit="return confirm('Hapus langkah ini dan progres terkait?');">
+                    <form method="post" action="/admin/labs/{{ lab.id }}/checks/{{ st.id }}/delete" onsubmit="return confirm('Hapus check ini?');">
                       <button type="submit" class="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50">
                         Delete
                       </button>
@@ -478,20 +484,16 @@
                   </div>
                 </div>
 
-                <!-- Inline Edit Step Form -->
+                <!-- Inline Edit Check Form -->
                 <div id="edit-step-form-{{ st.id }}" class="mt-4 hidden border-t border-slate-100 pt-4">
-                  <form method="post" action="/admin/labs/{{ lab.id }}/steps/{{ st.id }}/edit" class="grid gap-3 md:grid-cols-12">
+                  <form method="post" action="/admin/labs/{{ lab.id }}/checks/{{ st.id }}/edit" class="grid gap-3 md:grid-cols-12">
                     <div class="md:col-span-2">
                       <label class="mb-1 block text-[11px] font-bold text-slate-600">Urutan</label>
-                      <input name="step_order" type="number" min="1" value="{{ st.step_order }}" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500 focus:bg-white" />
+                      <input name="check_order" type="number" min="1" value="{{ st.check_order }}" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500 focus:bg-white" />
                     </div>
-                    <div class="md:col-span-8">
-                      <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Langkah</label>
+                    <div class="md:col-span-10">
+                      <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Kategori</label>
                       <input name="title" type="text" required value="{{ st.title }}" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white" />
-                    </div>
-                    <div class="md:col-span-2">
-                      <label class="mb-1 block text-[11px] font-bold text-slate-600">Points</label>
-                      <input name="points" type="number" min="1" max="1000" value="{{ st.points }}" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500 focus:bg-white" />
                     </div>
                     <div class="md:col-span-6">
                       <label class="mb-1 block text-[11px] font-bold text-slate-600">Tipe Verifikasi (`check_type`)</label>
@@ -500,11 +502,9 @@
                         onchange="updateCheckTargetHint(this, 'edit-target-input-{{ st.id }}', 'edit-target-hint-{{ st.id }}')"
                         class="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white"
                       >
-                        <option value="manual_confirm" {% if st.check_type == 'manual_confirm' %}selected{% endif %}>manual_confirm — Peserta centang/konfirmasi manual</option>
-                        <option value="http_200" {% if st.check_type == 'http_200' %}selected{% endif %}>http_200 — Cek URL merespons HTTP 200 OK</option>
-                        <option value="cf_header" {% if st.check_type == 'cf_header' %}selected{% endif %}>cf_header — Cek header Cloudflare</option>
-                        <option value="challenge_code" {% if st.check_type == 'challenge_code' %}selected{% endif %}>challenge_code — Cek kode GDG-XXXX</option>
-                        <option value="url_contains" {% if st.check_type == 'url_contains' %}selected{% endif %}>url_contains — Cek halaman mengandung teks/endpoint</option>
+                        {% for key, label in CHECK_TYPE_LABELS.items() %}
+                        <option value="{{ key }}" {% if st.check_type == key %}selected{% endif %}>{{ key }} — {{ label }}</option>
+                        {% endfor %}
                       </select>
                     </div>
                     <div class="md:col-span-6">
@@ -519,15 +519,15 @@
                       <p id="edit-target-hint-{{ st.id }}" class="mt-1 text-[10px] text-slate-500"></p>
                     </div>
                     <div class="md:col-span-12">
-                      <label class="mb-1 block text-[11px] font-bold text-slate-600">Instruksi &amp; Cuplikan Kode (Markdown ringan)</label>
-                      <textarea name="instructions" rows="4" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500 focus:bg-white">{{ st.instructions }}</textarea>
+                      <label class="mb-1 block text-[11px] font-bold text-slate-600">Deskripsi Check</label>
+                      <textarea name="description" rows="3" class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white">{{ st.description }}</textarea>
                     </div>
                     <div class="md:col-span-12 flex justify-end gap-2">
                       <button type="button" onclick="toggleEditPanel('edit-step-form-{{ st.id }}')" class="rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
                         Batal
                       </button>
                       <button type="submit" class="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
-                        Simpan Langkah
+                        Simpan Check
                       </button>
                     </div>
                   </form>
@@ -538,28 +538,24 @@
           </details>
           {% else %}
           <p class="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-            Belum ada langkah verifikasi pada lab ini. Tambahkan langkah pertama di bawah!
+            Belum ada kategori verifikasi pada lab ini. Tambahkan check pertama di bawah!
           </p>
           {% endif %}
 
-          <!-- Inline Add Step Form -->
-          {% set next_order = (lab.steps[-1].step_order + 1) if lab.steps else 1 %}
-          <details class="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4" {% if not lab.steps %}open{% endif %}>
+          <!-- Inline Add Check Form -->
+          {% set next_order = (lab.checks[-1].check_order + 1) if lab.checks else 1 %}
+          <details class="rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-4" {% if not lab.checks %}open{% endif %}>
             <summary class="cursor-pointer select-none text-xs font-bold uppercase tracking-wider text-emerald-800">
-              + Tambah Langkah Baru
+              + Tambah Check Baru
             </summary>
-            <form method="post" action="/admin/labs/{{ lab.id }}/steps" class="mt-4 grid gap-3.5 md:grid-cols-12">
+            <form method="post" action="/admin/labs/{{ lab.id }}/checks" class="mt-4 grid gap-3.5 md:grid-cols-12">
               <div class="md:col-span-2">
                 <label class="mb-1 block text-[11px] font-bold text-slate-600">Urutan</label>
-                <input name="step_order" type="number" min="1" value="{{ next_order }}" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500" />
+                <input name="check_order" type="number" min="1" value="{{ next_order }}" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500" />
               </div>
-              <div class="md:col-span-8">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Langkah <span class="text-rose-500">*</span></label>
-                <input name="title" type="text" required placeholder="Cek Endpoint /api/health" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500" />
-              </div>
-              <div class="md:col-span-2">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Points</label>
-                <input name="points" type="number" min="1" max="1000" value="10" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500" />
+              <div class="md:col-span-10">
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Judul Kategori <span class="text-rose-500">*</span></label>
+                <input name="title" type="text" required placeholder="Cloudflare Edge" class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500" />
               </div>
               <div class="md:col-span-6">
                 <label class="mb-1 block text-[11px] font-bold text-slate-600">Tipe Verifikasi (`check_type`)</label>
@@ -568,11 +564,9 @@
                   onchange="updateCheckTargetHint(this, 'target-input-{{ lab.id }}', 'target-hint-{{ lab.id }}')"
                   class="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-emerald-500"
                 >
-                  <option value="manual_confirm">manual_confirm — Peserta centang/konfirmasi manual</option>
-                  <option value="http_200">http_200 — Cek URL merespons HTTP 200 OK</option>
-                  <option value="cf_header">cf_header — Cek header Cloudflare (cf-ray / server: cloudflare)</option>
-                  <option value="challenge_code">challenge_code — Cek kode GDG-XXXX di HTML atau /api/status</option>
-                  <option value="url_contains">url_contains — Cek halaman mengandung teks/endpoint tertentu</option>
+                  {% for key, label in CHECK_TYPE_LABELS.items() %}
+                  <option value="{{ key }}">{{ key }} — {{ label }}</option>
+                  {% endfor %}
                 </select>
               </div>
               <div class="md:col-span-6">
@@ -581,25 +575,25 @@
                   id="target-input-{{ lab.id }}"
                   name="check_target"
                   type="text"
-                  placeholder="Opsional: kosongkan untuk konfirmasi manual"
+                  placeholder="Opsional: kosongkan untuk default"
                   class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs outline-none focus:border-emerald-500"
                 />
                 <p id="target-hint-{{ lab.id }}" class="mt-1 text-[10px] text-slate-500">
-                  Peserta cukup memastikan Deployed URL sudah tersimpan lalu klik Check my progress.
+                  Kosongkan untuk URL utama, atau isi path seperti /api/health.
                 </p>
               </div>
               <div class="md:col-span-12">
-                <label class="mb-1 block text-[11px] font-bold text-slate-600">Instruksi &amp; Cuplikan Kode (Markdown ringan)</label>
+                <label class="mb-1 block text-[11px] font-bold text-slate-600">Deskripsi Check</label>
                 <textarea
-                  name="instructions"
+                  name="description"
                   rows="3"
-                  placeholder="Tuliskan panduan langkah demi langkah. Gunakan ``` untuk blok kode dan `teks` untuk inline code."
+                  placeholder="Jelaskan apa yang dicek kategori ini..."
                   class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500"
                 ></textarea>
               </div>
               <div class="md:col-span-12 flex justify-end">
                 <button type="submit" class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700">
-                  + Tambah Langkah
+                  + Tambah Check
                 </button>
               </div>
             </form>
@@ -618,7 +612,7 @@
             id="history-search"
             type="text"
             oninput="filterHistory()"
-            placeholder="Cari peserta, lab, step, URL..."
+            placeholder="Cari peserta, lab, URL..."
             class="w-60 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs outline-none focus:border-emerald-500 focus:bg-white"
           />
           <select id="history-status" onchange="filterHistory()" class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-500 focus:bg-white">
@@ -635,10 +629,10 @@
           <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
               <th class="px-5 py-3">Peserta</th>
-              <th class="px-5 py-3">Lab / Step</th>
+              <th class="px-5 py-3">Lab</th>
               <th class="px-5 py-3">URL</th>
               <th class="px-5 py-3">Status</th>
-              <th class="px-5 py-3">Notes</th>
+              <th class="px-5 py-3">Score / Notes</th>
               <th class="px-5 py-3">Timestamp</th>
             </tr>
           </thead>
@@ -654,10 +648,8 @@
                 <div class="text-xs text-slate-500">{{ h.user_email }} • <span class="font-mono text-emerald-700">{{ h.challenge_code }}</span></div>
               </td>
               <td class="px-5 py-3.5">
-                <div class="text-xs font-bold text-slate-800">{{ h.lab_title or 'Legacy Check' }}</div>
-                {% if h.step_title %}
-                <div class="text-[11px] text-slate-500">Step {{ h.step_order }}: {{ h.step_title }}</div>
-                {% endif %}
+                <div class="text-xs font-bold text-slate-800">{{ h.lab_title or 'Deleted Lab' }}</div>
+                <div class="text-[11px] text-slate-500">Verification #{{ h.id }}</div>
               </td>
               <td class="px-5 py-3.5">
                 {% if h.deployed_url %}
@@ -763,28 +755,32 @@
       const hint = document.getElementById(hintId);
       if (!input || !hint) return;
       const guides = {
-        manual_confirm: {
-          placeholder: 'Opsional: kosongkan untuk konfirmasi manual',
-          hint: 'Peserta cukup memastikan Deployed URL sudah tersimpan lalu klik Check my progress.',
-        },
         http_200: {
           placeholder: 'Opsional: / atau /api/health',
           hint: 'Kosongkan untuk mengecek URL utama, atau isi path seperti /api/health.',
         },
-        cf_header: {
+        env_git_exposed: {
+          placeholder: 'Opsional (abaikan)',
+          hint: 'Mengecek /backend/.env, /.git/config, dan /.git/HEAD tidak dapat diakses publik.',
+        },
+        app_debug: {
+          placeholder: 'Default: /api/transactions/999999999',
+          hint: 'Memicu error API lalu memastikan response tidak membocorkan stack trace/exception (APP_DEBUG=false).',
+        },
+        allowed_origin: {
+          placeholder: 'Default: /api/status',
+          hint: 'Memastikan Access-Control-Allow-Origin bukan * dan tidak merefleksikan origin asing.',
+        },
+        status_token_boot: {
+          placeholder: 'Default: /api/status',
+          hint: 'Mengecek token == challenge code peserta dan boot_id unik (tidak dipakai peserta lain).',
+        },
+        cloudflare_edge: {
           placeholder: 'Opsional (cek header di URL utama)',
           hint: 'Mengecek header cf-ray atau server: cloudflare pada response.',
         },
-        challenge_code: {
-          placeholder: 'Default: /api/status',
-          hint: 'Mengecek kode GDG-XXXX peserta di HTML utama, lalu fallback ke path ini.',
-        },
-        url_contains: {
-          placeholder: 'keyword atau /path|keyword (mis. /api/health|ok)',
-          hint: 'Format: "kata_kunci" (di halaman utama) atau "/path|kata_kunci".',
-        },
       };
-      const cfg = guides[selectEl.value] || guides.manual_confirm;
+      const cfg = guides[selectEl.value] || guides.http_200;
       input.placeholder = cfg.placeholder;
       hint.textContent = cfg.hint;
     }

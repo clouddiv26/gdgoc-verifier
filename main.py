@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import hashlib
 import hmac
@@ -62,15 +63,32 @@ USE_POSTGRES = bool(DATABASE_URL)
 SQLITE_PATH = Path("/tmp/verifier.db") if os.getenv("VERCEL") else (BASE_DIR / "verifier.db")
 PH = "%s" if USE_POSTGRES else "?"
 
-VALID_CHECK_TYPES = ("manual_confirm", "http_200", "cf_header", "challenge_code", "url_contains")
+VALID_CHECK_TYPES = (
+    "http_200",
+    "env_git_exposed",
+    "app_debug",
+    "allowed_origin",
+    "status_token_boot",
+    "cloudflare_edge",
+)
 VALID_DIFFICULTIES = ("Beginner", "Intermediate", "Advanced")
+RATE_LIMIT_SECONDS = 300
 
 CHECK_TYPE_LABELS = {
-    "manual_confirm": "Manual Confirm",
-    "http_200": "HTTP 200 OK",
-    "cf_header": "Cloudflare Edge",
-    "challenge_code": "Challenge Code",
-    "url_contains": "URL Contains",
+    "http_200": "Link Responds",
+    "env_git_exposed": "No .env / .git Leak",
+    "app_debug": "App Debug Off",
+    "allowed_origin": "Allowed Origin",
+    "status_token_boot": "Token & Boot ID",
+    "cloudflare_edge": "Cloudflare Edge",
+}
+
+LEGACY_CHECK_TYPE_MAP = {
+    "http_200": "http_200",
+    "cf_header": "cloudflare_edge",
+    "challenge_code": "status_token_boot",
+    "manual_confirm": "http_200",
+    "url_contains": "http_200",
 }
 
 _db_initialized = False
@@ -264,105 +282,146 @@ def _insert_user(
     return int(cur.lastrowid)
 
 
+DEFAULT_LAB_SLUG = "study-jam-1-build-and-ship"
+DEFAULT_LAB_CHECKS = [
+    (
+        1,
+        "Link Responds",
+        "Domain dapat diakses publik dan mengembalikan HTTP 200 OK.",
+        "http_200",
+        "",
+        1,
+    ),
+    (
+        2,
+        "No .env / .git Leak",
+        "Pastikan `/backend/.env`, `/.git/config`, dan `/.git/HEAD` tidak dapat diakses publik (harus 404/403).",
+        "env_git_exposed",
+        "",
+        1,
+    ),
+    (
+        3,
+        "App Debug Off",
+        "Pastikan `APP_DEBUG=false` di backend/.env — halaman error tidak boleh membocorkan stack trace.",
+        "app_debug",
+        "/api/transactions/999999999",
+        1,
+    ),
+    (
+        4,
+        "Allowed Origin",
+        "CORS tidak boleh wildcard `*` atau mengizinkan origin asing; cukup origin frontend sendiri.",
+        "allowed_origin",
+        "/api/status",
+        1,
+    ),
+    (
+        5,
+        "Token & Boot ID",
+        "Endpoint `/api/status` harus mengembalikan `token` yang sama dengan challenge code kamu (VERIFIER_TOKEN) dan `boot_id` yang unik (tidak dipakai peserta lain).",
+        "status_token_boot",
+        "/api/status",
+        1,
+    ),
+    (
+        6,
+        "Cloudflare Edge",
+        "Traffic web harus melewati Cloudflare Edge (header `cf-ray` atau `server: cloudflare`).",
+        "cloudflare_edge",
+        "",
+        1,
+    ),
+]
+
+
 def _seed_default_lab(cur) -> None:
-    default_slug = "study-jam-1-build-and-ship"
-    cur.execute(f"SELECT id FROM labs WHERE slug = {PH}", (default_slug,))
+    cur.execute(f"SELECT id FROM labs WHERE slug = {PH}", (DEFAULT_LAB_SLUG,))
     existing = cur.fetchone()
     if existing is not None:
+        lab_id = int(existing["id"])
+    else:
+        pub_val: Any = True if USE_POSTGRES else 1
+        title = "Study Jam #1: Build & Ship Your First Web App"
+        description = (
+            "Bangun web app pertamamu, publikasikan ke internet menggunakan Cloudflare Tunnel di eepiswlan.ai.id, "
+            "lalu verifikasi semua kategori secara otomatis dan bertahap."
+        )
+        if USE_POSTGRES:
+            cur.execute(
+                """
+                INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (DEFAULT_LAB_SLUG, title, description, "Beginner", 60, pub_val),
+            )
+            lab_id = int(cur.fetchone()["id"])
+        else:
+            cur.execute(
+                """
+                INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (DEFAULT_LAB_SLUG, title, description, "Beginner", 60, pub_val),
+            )
+            lab_id = int(cur.lastrowid)
+
+    cur.execute(f"SELECT id FROM lab_checks WHERE lab_id = {PH}", (lab_id,))
+    if cur.fetchone() is not None:
         return
 
-    pub_val: Any = True if USE_POSTGRES else 1
-    title = "Study Jam #1: Build & Ship Your First Web App"
-    description = (
-        "Bangun web app pertamamu, publikasikan ke internet menggunakan Cloudflare Tunnel di eepiswlan.ai.id, "
-        "lalu verifikasi setiap tahap secara otomatis seperti di Google Skills."
-    )
-
-    if USE_POSTGRES:
-        cur.execute(
-            """
-            INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            RETURNING id
-            """,
-            (default_slug, title, description, "Beginner", 60, pub_val),
-        )
-        lab_id = int(cur.fetchone()["id"])
-    else:
-        cur.execute(
-            """
-            INSERT INTO labs (slug, title, description, difficulty, duration_minutes, is_published)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (default_slug, title, description, "Beginner", 60, pub_val),
-        )
-        lab_id = int(cur.lastrowid)
-
-    default_steps = [
-        (
-            1,
-            "Buat Domain Tunnel di eepiswlan",
-            (
-                "Buka portal **Free Tunnels** di https://free-tunnels.eepiswlan.ai.id dan daftarkan akun.\n\n"
-                "1. Buat **tunnel baru** dan hubungkan ke port lokal web app kamu (misal `localhost:3000` atau `localhost:8000`).\n"
-                "2. Pilih subdomain kamu (contoh: `https://namamu.eepiswlan.ai.id`).\n"
-                "3. Jalankan tunnel menggunakan `cloudflared` sampai status tunnel aktif.\n"
-                "4. Simpan URL tunnel tersebut pada kolom **Deployed URL** di bagian atas halaman ini, lalu klik **Check my progress**."
-            ),
-            "manual_confirm",
-            "",
-            25,
-        ),
-        (
-            2,
-            "Pastikan Web App Berjalan (HTTP 200 OK)",
-            (
-                "Pastikan server lokal dan tunnel kamu aktif sehingga URL publik dapat diakses dari internet.\n\n"
-                "Kamu bisa mengeceknya sendiri melalui terminal:\n"
-                "```\ncurl -I [https://namamu.eepiswlan.ai.id](https://namamu.eepiswlan.ai.id)\n```\n"
-                "Verifier akan mengirim request HTTP ke URL yang kamu simpan dan memastikan statusnya **`200 OK`**."
-            ),
-            "http_200",
-            "",
-            25,
-        ),
-        (
-            3,
-            "Verifikasi Cloudflare Edge",
-            (
-                "Traffic menuju web app kamu wajib melewati jaringan **Cloudflare Edge**.\n\n"
-                "Pastikan response HTTP menyertakan salah satu header berikut:\n"
-                "- `cf-ray` (Ray ID dari edge Cloudflare)\n"
-                "- `server: cloudflare`\n\n"
-                "Jika kamu menggunakan **Free Tunnels** (`eepiswlan.ai.id`), header ini akan otomatis muncul selama hostname proxied melalui Cloudflare."
-            ),
-            "cf_header",
-            "",
-            25,
-        ),
-        (
-            4,
-            "Cocokkan Challenge Code",
-            (
-                "Tambahkan **Challenge Code** unik (`GDG-XXXX`) milikmu ke dalam halaman utama HTML **atau** kembalikan melalui endpoint JSON `/api/status`.\n\n"
-                "Contoh endpoint `/api/status`:\n"
-                "```\n{\"status\": \"ok\", \"challenge_code\": \"GDG-XXXX\"}\n```\n"
-                "Klik **Check my progress** agar verifier otomatis mengecek keberadaan kode milikmu di halaman utama maupun `/api/status`."
-            ),
-            "challenge_code",
-            "/api/status",
-            25,
-        ),
-    ]
-
-    for order, st_title, instructions, check_type, check_target, points in default_steps:
+    for order, check_title, description, check_type, check_target, points in DEFAULT_LAB_CHECKS:
         cur.execute(
             f"""
-            INSERT INTO lab_steps (lab_id, step_order, title, instructions, check_type, check_target, points)
+            INSERT INTO lab_checks (lab_id, check_order, title, description, check_type, check_target, points)
             VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH})
             """,
-            (lab_id, order, st_title, instructions, check_type, check_target, points),
+            (lab_id, order, check_title, description, check_type, check_target, points),
         )
+
+
+def _migrate_legacy_lab_checks(cur) -> None:
+    """Copy old per-step lab definitions into lab_checks for non-default labs."""
+    cur.execute(f"SELECT id FROM labs WHERE slug = {PH}", (DEFAULT_LAB_SLUG,))
+    default_row = cur.fetchone()
+    default_lab_id = int(default_row["id"]) if default_row else None
+
+    cur.execute("SELECT id FROM labs ORDER BY id ASC")
+    for lab_row in cur.fetchall():
+        lab_id = int(lab_row["id"])
+        if default_lab_id is not None and lab_id == default_lab_id:
+            continue
+        cur.execute(f"SELECT id FROM lab_checks WHERE lab_id = {PH} LIMIT 1", (lab_id,))
+        if cur.fetchone() is not None:
+            continue
+        cur.execute(
+            f"""
+            SELECT step_order, title, instructions, check_type, check_target
+            FROM lab_steps
+            WHERE lab_id = {PH}
+            ORDER BY step_order ASC, id ASC
+            """,
+            (lab_id,),
+        )
+        legacy_steps = rows_to_dicts(cur.fetchall())
+        for idx, step in enumerate(legacy_steps, start=1):
+            mapped = LEGACY_CHECK_TYPE_MAP.get(step["check_type"], "http_200")
+            cur.execute(
+                f"""
+                INSERT INTO lab_checks (lab_id, check_order, title, description, check_type, check_target, points)
+                VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH})
+                """,
+                (
+                    lab_id,
+                    int(step["step_order"] or idx),
+                    step["title"],
+                    step["instructions"] or "",
+                    mapped,
+                    step["check_target"] or "",
+                    1,
+                ),
+            )
 
 
 def init_db() -> None:
@@ -432,6 +491,55 @@ def init_db() -> None:
                 challenge_matched BOOLEAN NOT NULL DEFAULT FALSE,
                 notes TEXT NOT NULL DEFAULT '',
                 checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        create_checks = """
+            CREATE TABLE IF NOT EXISTS lab_checks (
+                id SERIAL PRIMARY KEY,
+                lab_id INTEGER NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+                check_order INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                check_type TEXT NOT NULL DEFAULT 'http_200',
+                check_target TEXT NOT NULL DEFAULT '',
+                points INTEGER NOT NULL DEFAULT 1
+            )
+        """
+        create_verifications = """
+            CREATE TABLE IF NOT EXISTS verifications (
+                id SERIAL PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                lab_id INTEGER REFERENCES labs(id) ON DELETE SET NULL,
+                deployed_url TEXT NOT NULL,
+                passed_count INTEGER NOT NULL DEFAULT 0,
+                total_checks INTEGER NOT NULL DEFAULT 0,
+                score INTEGER NOT NULL DEFAULT 0,
+                total_points INTEGER NOT NULL DEFAULT 0,
+                boot_id TEXT,
+                token_matched BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        create_verification_results = """
+            CREATE TABLE IF NOT EXISTS verification_results (
+                id SERIAL PRIMARY KEY,
+                verification_id INTEGER NOT NULL REFERENCES verifications(id) ON DELETE CASCADE,
+                check_id INTEGER,
+                check_order INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                check_type TEXT NOT NULL,
+                passed BOOLEAN NOT NULL DEFAULT FALSE,
+                points INTEGER NOT NULL DEFAULT 1,
+                http_status INTEGER,
+                message TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        create_device_boots = """
+            CREATE TABLE IF NOT EXISTS device_boots (
+                boot_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """
     else:
@@ -505,6 +613,59 @@ def init_db() -> None:
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         """
+        create_checks = """
+            CREATE TABLE IF NOT EXISTS lab_checks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lab_id INTEGER NOT NULL,
+                check_order INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                check_type TEXT NOT NULL DEFAULT 'http_200',
+                check_target TEXT NOT NULL DEFAULT '',
+                points INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY (lab_id) REFERENCES labs(id) ON DELETE CASCADE
+            )
+        """
+        create_verifications = """
+            CREATE TABLE IF NOT EXISTS verifications (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                lab_id INTEGER,
+                deployed_url TEXT NOT NULL,
+                passed_count INTEGER NOT NULL DEFAULT 0,
+                total_checks INTEGER NOT NULL DEFAULT 0,
+                score INTEGER NOT NULL DEFAULT 0,
+                total_points INTEGER NOT NULL DEFAULT 0,
+                boot_id TEXT,
+                token_matched INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """
+        create_verification_results = """
+            CREATE TABLE IF NOT EXISTS verification_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                verification_id INTEGER NOT NULL,
+                check_id INTEGER,
+                check_order INTEGER NOT NULL DEFAULT 1,
+                title TEXT NOT NULL,
+                check_type TEXT NOT NULL,
+                passed INTEGER NOT NULL DEFAULT 0,
+                points INTEGER NOT NULL DEFAULT 1,
+                http_status INTEGER,
+                message TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (verification_id) REFERENCES verifications(id) ON DELETE CASCADE
+            )
+        """
+        create_device_boots = """
+            CREATE TABLE IF NOT EXISTS device_boots (
+                boot_id TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                first_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        """
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
@@ -513,6 +674,10 @@ def init_db() -> None:
             cur.execute(create_steps)
             cur.execute(create_progress)
             cur.execute(create_submissions)
+            cur.execute(create_checks)
+            cur.execute(create_verifications)
+            cur.execute(create_verification_results)
+            cur.execute(create_device_boots)
 
             user_cols = _get_table_columns(cur, "users")
             _user_has_username_col = "username" in user_cols
@@ -573,6 +738,7 @@ def init_db() -> None:
                 )
 
             _seed_default_lab(cur)
+            _migrate_legacy_lab_checks(cur)
         conn.commit()
     _db_initialized = True
 
@@ -745,232 +911,488 @@ def render_md_filter(value: str | None) -> Markup:
     return Markup("\n".join(html_parts))
 
 
-def _upsert_step_progress(cur, user_id: int, lab_id: int, step_id: int, status: str, notes: str) -> str:
-    now_dt = datetime.now(WIB).replace(tzinfo=None)
-    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
-    if USE_POSTGRES:
-        cur.execute(
-            """
-            INSERT INTO step_progress (user_id, lab_id, step_id, status, notes, verified_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            ON CONFLICT (user_id, step_id)
-            DO UPDATE SET status = EXCLUDED.status, notes = EXCLUDED.notes, verified_at = EXCLUDED.verified_at
-            """,
-            (user_id, lab_id, step_id, status, notes, now_dt),
-        )
-    else:
-        cur.execute(
-            """
-            INSERT INTO step_progress (user_id, lab_id, step_id, status, notes, verified_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT (user_id, step_id)
-            DO UPDATE SET status = excluded.status, notes = excluded.notes, verified_at = excluded.verified_at
-            """,
-            (user_id, lab_id, step_id, status, notes, now_str),
-        )
-    return now_str
+def _now_wib_naive() -> datetime:
+    return datetime.now(WIB).replace(tzinfo=None)
 
 
-async def run_step_check(
-    *,
-    deployed_url: str,
-    challenge_code: str,
-    check_type: str,
-    check_target: str,
-) -> dict[str, Any]:
-    target_raw = (check_target or "").strip()
-    http_status: int | None = None
-    cf_detected = False
-    code_matched = False
-
-    if check_type == "manual_confirm":
-        if not deployed_url:
-            return {
-                "status": "FAILED",
-                "http_status": None,
-                "cf_detected": False,
-                "code_matched": False,
-                "notes": "Simpan Deployed URL kamu terlebih dahulu sebelum mengonfirmasi langkah ini.",
-            }
-        return {
-            "status": "PASSED",
-            "http_status": None,
-            "cf_detected": False,
-            "code_matched": False,
-            "notes": f"Confirmed: tunnel URL saved ({deployed_url}).",
-        }
-
-    if not deployed_url:
-        return {
-            "status": "FAILED",
-            "http_status": None,
-            "cf_detected": False,
-            "code_matched": False,
-            "notes": "Deployed URL belum diisi. Simpan URL kamu (mis. https://namamu.eepiswlan.ai.id) di bagian atas.",
-        }
-
+def _parse_db_timestamp(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
+    text = str(value).strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
     try:
-        async with httpx.AsyncClient(
-            timeout=8.0,
-            follow_redirects=True,
-            headers={"User-Agent": "GDGoC-PENS-AutoVerifier/2.0"},
-        ) as client:
-            if check_type == "http_200":
-                url_to_check = urljoin(deployed_url, target_raw) if target_raw.startswith("/") else deployed_url
-                resp = await client.get(url_to_check)
-                http_status = resp.status_code
-                passed = resp.status_code == 200
-                notes = (
-                    f"HTTP 200 OK from {url_to_check}"
-                    if passed
-                    else f"Expected HTTP 200 OK, got HTTP {resp.status_code} from {url_to_check}"
-                )
-                return {
-                    "status": "PASSED" if passed else "FAILED",
-                    "http_status": http_status,
-                    "cf_detected": bool(resp.headers.get("cf-ray")) or ("cloudflare" in resp.headers.get("server", "").lower()),
-                    "code_matched": False,
-                    "notes": notes,
-                }
+        return datetime.fromisoformat(text).replace(tzinfo=None)
+    except ValueError:
+        return None
 
-            if check_type == "cf_header":
-                resp = await client.get(deployed_url)
-                http_status = resp.status_code
-                cf_ray = resp.headers.get("cf-ray", "").strip()
-                server_hdr = resp.headers.get("server", "").strip()
-                if cf_ray:
-                    cf_detected = True
-                    notes = f"Cloudflare Edge verified (cf-ray: {cf_ray})."
-                elif "cloudflare" in server_hdr.lower():
-                    cf_detected = True
-                    notes = f"Cloudflare Edge verified (server: {server_hdr})."
-                else:
-                    notes = f"Header Cloudflare tidak ditemukan (server: {server_hdr or 'none'}, tidak ada cf-ray)."
-                return {
-                    "status": "PASSED" if cf_detected else "FAILED",
-                    "http_status": http_status,
-                    "cf_detected": cf_detected,
-                    "code_matched": False,
-                    "notes": notes,
-                }
 
-            if check_type == "challenge_code":
-                resp = await client.get(deployed_url)
-                http_status = resp.status_code
-                cf_detected = bool(resp.headers.get("cf-ray")) or ("cloudflare" in resp.headers.get("server", "").lower())
-                if challenge_code.upper() in resp.text.upper():
-                    code_matched = True
-                    notes = f"Challenge code {challenge_code} ditemukan di HTML utama."
-                else:
-                    fallback_path = target_raw if target_raw.startswith("/") else "/api/status"
-                    parsed = urlparse(str(resp.url))
-                    api_url = f"{parsed.scheme}://{parsed.netloc}{fallback_path}"
-                    try:
-                        api_resp = await client.get(api_url)
-                        if api_resp.status_code == 200 and challenge_code.upper() in api_resp.text.upper():
-                            code_matched = True
-                            notes = f"Challenge code {challenge_code} ditemukan di {fallback_path}."
-                        else:
-                            notes = (
-                                f"Challenge code {challenge_code} belum ditemukan di HTML utama "
-                                f"maupun {fallback_path} (HTTP {api_resp.status_code})."
-                            )
-                    except httpx.HTTPError:
-                        notes = f"Challenge code {challenge_code} belum ditemukan di HTML utama ({fallback_path} tidak terjangkau)."
-                return {
-                    "status": "PASSED" if code_matched else "FAILED",
-                    "http_status": http_status,
-                    "cf_detected": cf_detected,
-                    "code_matched": code_matched,
-                    "notes": notes,
-                }
+def _format_retry_after(seconds: int) -> str:
+    minutes, secs = divmod(max(0, int(seconds)), 60)
+    return f"{minutes} menit {secs} detik" if minutes else f"{secs} detik"
 
-            if check_type == "url_contains":
-                if "|" in target_raw:
-                    path_part, expected_keyword = target_raw.split("|", 1)
-                    path_part = path_part.strip()
-                    expected_keyword = expected_keyword.strip()
-                    url_to_check = urljoin(deployed_url, path_part) if path_part else deployed_url
-                else:
-                    expected_keyword = target_raw
-                    url_to_check = deployed_url
-                resp = await client.get(url_to_check)
-                http_status = resp.status_code
-                cf_detected = bool(resp.headers.get("cf-ray")) or ("cloudflare" in resp.headers.get("server", "").lower())
-                if not expected_keyword:
-                    passed = resp.status_code == 200
-                    notes = f"HTTP {resp.status_code} (no keyword configured in check_target)."
-                elif resp.status_code == 200 and expected_keyword.lower() in resp.text.lower():
-                    passed = True
-                    notes = f"Keyword '{expected_keyword}' ditemukan di {url_to_check}."
-                else:
-                    passed = False
-                    notes = f"Keyword '{expected_keyword}' tidak ditemukan di {url_to_check} (HTTP {resp.status_code})."
-                return {
-                    "status": "PASSED" if passed else "FAILED",
-                    "http_status": http_status,
-                    "cf_detected": cf_detected,
-                    "code_matched": passed,
-                    "notes": notes,
-                }
 
-    except httpx.TimeoutException:
+def _join_check_url(deployed_url: str, path: str, default_path: str) -> str:
+    raw = (path or "").strip() or default_path
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return raw
+    if raw.startswith("/"):
+        return urljoin(deployed_url, raw)
+    return urljoin(deployed_url, "/" + raw)
+
+
+ENV_LEAK_RE = re.compile(r"(?im)^\s*(APP_KEY|APP_ENV|APP_DEBUG|DB_CONNECTION|DB_PASSWORD|APP_NAME)\s*=")
+GIT_CONFIG_RE = re.compile(r"(\[core\]|repositoryformatversion|\[remote\s)", re.I)
+GIT_HEAD_RE = re.compile(r"^(ref:\s*refs/|[\da-f]{40}\s*$)", re.I)
+
+
+async def _check_http_200(client, deployed_url: str, check_target: str) -> dict[str, Any]:
+    target = (check_target or "").strip()
+    url_to_check = urljoin(deployed_url, target) if target.startswith("/") else deployed_url
+    resp = await client.get(url_to_check)
+    status = resp.status_code
+    passed = status == 200
+    message = (
+        f"HTTP 200 OK dari {url_to_check}."
+        if passed
+        else f"Expected HTTP 200 OK, dapat HTTP {status} dari {url_to_check}."
+    )
+    return {"passed": passed, "http_status": status, "message": message, "meta": {}}
+
+
+async def _check_env_git_exposed(client, deployed_url: str, check_target: str) -> dict[str, Any]:
+    probes = [
+        ("/backend/.env", ENV_LEAK_RE),
+        ("/.git/config", GIT_CONFIG_RE),
+        ("/.git/HEAD", GIT_HEAD_RE),
+    ]
+    exposed: list[str] = []
+    first_status: int | None = None
+    for path, marker_re in probes:
+        resp = await client.get(urljoin(deployed_url, path))
+        if first_status is None:
+            first_status = resp.status_code
+        if resp.status_code == 200 and marker_re.search(resp.text or ""):
+            exposed.append(f"{path} (HTTP {resp.status_code})")
+    if exposed:
         return {
-            "status": "FAILED",
-            "http_status": None,
-            "cf_detected": False,
-            "code_matched": False,
-            "notes": f"Request ke {deployed_url} timeout setelah 8 detik.",
+            "passed": False,
+            "http_status": first_status,
+            "message": "File sensitif bocor dan bisa diakses publik: " + ", ".join(exposed) + ".",
+            "meta": {},
         }
-    except httpx.HTTPError as exc:
-        return {
-            "status": "FAILED",
-            "http_status": None,
-            "cf_detected": False,
-            "code_matched": False,
-            "notes": f"Gagal menghubungi {deployed_url}: {exc}",
-        }
-
     return {
-        "status": "FAILED",
-        "http_status": http_status,
-        "cf_detected": cf_detected,
-        "code_matched": code_matched,
-        "notes": f"Tipe verifikasi tidak dikenal: {check_type}",
+        "passed": True,
+        "http_status": first_status,
+        "message": "Aman: /backend/.env dan /.git tidak dapat diakses publik.",
+        "meta": {},
     }
 
 
-def _compute_lab_progress(cur, lab_id: int, user_id: int) -> dict[str, Any]:
-    cur.execute(
-        f"SELECT id, points FROM lab_steps WHERE lab_id = {PH} ORDER BY step_order ASC, id ASC",
-        (lab_id,),
-    )
-    steps = rows_to_dicts(cur.fetchall())
-    total_steps = len(steps)
-    total_points = sum(int(s["points"] or 0) for s in steps)
+async def _check_app_debug(client, deployed_url: str, check_target: str) -> dict[str, Any]:
+    url = _join_check_url(deployed_url, check_target, "/api/transactions/999999999")
+    resp = await client.get(url, headers={"Accept": "application/json"})
+    status = resp.status_code
+    body = resp.text or ""
+    lower_body = body.lower()
+    debug_markers = ("whoops", "ignition", "stack trace", "vendor/laravel/framework")
+    debug_leaked = any(marker in lower_body for marker in debug_markers)
+    if not debug_leaked:
+        try:
+            payload = resp.json()
+        except ValueError:
+            payload = None
+        if isinstance(payload, dict) and any(key in payload for key in ("exception", "trace", "file", "line")):
+            debug_leaked = True
+    if debug_leaked:
+        return {
+            "passed": False,
+            "http_status": status,
+            "message": "APP_DEBUG=true terdeteksi: response error membocorkan detail internal (stack trace/exception).",
+            "meta": {},
+        }
+    return {
+        "passed": True,
+        "http_status": status,
+        "message": "APP_DEBUG tidak aktif: error tidak membocorkan stack trace.",
+        "meta": {},
+    }
 
+
+async def _check_allowed_origin(client, deployed_url: str, check_target: str) -> dict[str, Any]:
+    url = _join_check_url(deployed_url, check_target, "/api/status")
+    parsed = urlparse(deployed_url)
+    own_origin = f"{parsed.scheme}://{parsed.netloc}"
+    evil_origin = "https://evil-origin.example"
+    evil_resp = await client.get(url, headers={"Origin": evil_origin, "Accept": "application/json"})
+    own_resp = await client.get(url, headers={"Origin": own_origin, "Accept": "application/json"})
+    evil_acao = (evil_resp.headers.get("access-control-allow-origin") or "").strip()
+    own_acao = (own_resp.headers.get("access-control-allow-origin") or "").strip()
+    problems: list[str] = []
+    if evil_acao == "*" or own_acao == "*":
+        problems.append("Access-Control-Allow-Origin bernilai `*` (semua origin diizinkan).")
+    if evil_acao == evil_origin:
+        problems.append(f"Origin asing {evil_origin} direfleksikan/diizinkan.")
+    if own_acao and own_acao not in ("*", own_origin):
+        problems.append(f"Origin yang diizinkan tidak sesuai domain sendiri: {own_acao}.")
+    if evil_acao and evil_acao not in ("*", evil_origin) and evil_acao != own_origin:
+        problems.append(f"Origin asing diizinkan: {evil_acao}.")
+    if problems:
+        return {
+            "passed": False,
+            "http_status": evil_resp.status_code,
+            "message": " ".join(problems),
+            "meta": {},
+        }
+    return {
+        "passed": True,
+        "http_status": evil_resp.status_code,
+        "message": "CORS aman: origin asing ditolak dan wildcard tidak dipakai.",
+        "meta": {},
+    }
+
+
+async def _check_status_token_boot(
+    client,
+    deployed_url: str,
+    check_target: str,
+    challenge_code: str,
+) -> dict[str, Any]:
+    path = (check_target or "").strip() or "/api/status"
+    url = _join_check_url(deployed_url, path, "/api/status")
+    resp = await client.get(url, headers={"Accept": "application/json"})
+    status = resp.status_code
+    if status != 200:
+        return {
+            "passed": False,
+            "http_status": status,
+            "message": f"Endpoint {path} mengembalikan HTTP {status} (harus 200 JSON).",
+            "meta": {"token_matched": False, "boot_id": ""},
+        }
+    try:
+        payload = resp.json()
+    except ValueError:
+        return {
+            "passed": False,
+            "http_status": status,
+            "message": f"Response {path} bukan JSON yang valid.",
+            "meta": {"token_matched": False, "boot_id": ""},
+        }
+    if not isinstance(payload, dict):
+        return {
+            "passed": False,
+            "http_status": status,
+            "message": f"Response {path} tidak berformat objek JSON.",
+            "meta": {"token_matched": False, "boot_id": ""},
+        }
+    token = str(payload.get("token") or "").strip()
+    boot_id = str(payload.get("boot_id") or "").strip()
+    token_matched = bool(token) and token.upper() == (challenge_code or "").strip().upper()
+    meta = {"token_matched": token_matched, "boot_id": boot_id}
+    if not token_matched:
+        return {
+            "passed": False,
+            "http_status": status,
+            "message": (
+                f"token di {path} tidak cocok dengan challenge code kamu ({challenge_code}). "
+                f"Set VERIFIER_TOKEN={challenge_code} di backend/.env."
+            ),
+            "meta": meta,
+        }
+    if not boot_id:
+        return {
+            "passed": False,
+            "http_status": status,
+            "message": f"boot_id tidak ditemukan di response {path}.",
+            "meta": meta,
+        }
+    return {
+        "passed": True,
+        "http_status": status,
+        "message": "token cocok dan boot_id tersedia.",
+        "meta": meta,
+    }
+
+
+async def _check_cloudflare_edge(client, deployed_url: str, check_target: str) -> dict[str, Any]:
+    target = (check_target or "").strip()
+    url_to_check = urljoin(deployed_url, target) if target.startswith("/") else deployed_url
+    resp = await client.get(url_to_check)
+    status = resp.status_code
+    cf_ray = (resp.headers.get("cf-ray") or "").strip()
+    server_hdr = (resp.headers.get("server") or "").strip()
+    if cf_ray:
+        passed = True
+        message = f"Cloudflare Edge verified (cf-ray: {cf_ray})."
+    elif "cloudflare" in server_hdr.lower():
+        passed = True
+        message = f"Cloudflare Edge verified (server: {server_hdr})."
+    else:
+        passed = False
+        message = f"Header Cloudflare tidak ditemukan (server: {server_hdr or 'none'}, tidak ada cf-ray)."
+    return {"passed": passed, "http_status": status, "message": message, "meta": {}}
+
+
+async def _run_single_check(
+    client,
+    *,
+    deployed_url: str,
+    challenge_code: str,
+    check: dict[str, Any],
+) -> dict[str, Any]:
+    ctype = (check.get("check_type") or "").strip()
+    target = check.get("check_target") or ""
+    try:
+        if ctype == "http_200":
+            return await _check_http_200(client, deployed_url, target)
+        if ctype == "env_git_exposed":
+            return await _check_env_git_exposed(client, deployed_url, target)
+        if ctype == "app_debug":
+            return await _check_app_debug(client, deployed_url, target)
+        if ctype == "allowed_origin":
+            return await _check_allowed_origin(client, deployed_url, target)
+        if ctype == "status_token_boot":
+            return await _check_status_token_boot(client, deployed_url, target, challenge_code)
+        if ctype == "cloudflare_edge":
+            return await _check_cloudflare_edge(client, deployed_url, target)
+    except httpx.TimeoutException:
+        return {
+            "passed": False,
+            "http_status": None,
+            "message": f"Request ke {deployed_url} timeout setelah 8 detik.",
+            "meta": {},
+        }
+    except httpx.HTTPError as exc:
+        return {
+            "passed": False,
+            "http_status": None,
+            "message": f"Gagal menghubungi {deployed_url}: {exc}",
+            "meta": {},
+        }
+    return {
+        "passed": False,
+        "http_status": None,
+        "message": f"Tipe verifikasi tidak dikenal: {ctype}",
+        "meta": {},
+    }
+
+
+async def run_all_checks(
+    *,
+    deployed_url: str,
+    challenge_code: str,
+    checks: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    async with httpx.AsyncClient(
+        timeout=8.0,
+        follow_redirects=True,
+        headers={"User-Agent": "GDGoC-PENS-AutoVerifier/3.0"},
+    ) as client:
+        raw_results = await asyncio.gather(
+            *[
+                _run_single_check(
+                    client,
+                    deployed_url=deployed_url,
+                    challenge_code=challenge_code,
+                    check=check,
+                )
+                for check in checks
+            ]
+        )
+    results: list[dict[str, Any]] = []
+    for check, raw in zip(checks, raw_results):
+        results.append(
+            {
+                "check_id": int(check["id"]) if check.get("id") is not None else None,
+                "check_order": int(check.get("check_order") or 1),
+                "title": check.get("title") or CHECK_TYPE_LABELS.get(check.get("check_type"), "Check"),
+                "description": check.get("description") or "",
+                "check_type": check.get("check_type") or "",
+                "passed": bool(raw.get("passed")),
+                "points": 1,
+                "http_status": raw.get("http_status"),
+                "message": raw.get("message") or "",
+                "meta": raw.get("meta") or {},
+            }
+        )
+    return results
+
+
+def _apply_boot_uniqueness(cur, user_id: int, results: list[dict[str, Any]]) -> None:
+    for result in results:
+        if result.get("check_type") != "status_token_boot":
+            continue
+        meta = result.get("meta") or {}
+        boot_id = str(meta.get("boot_id") or "").strip()
+        if not boot_id or not meta.get("token_matched"):
+            continue
+        cur.execute(f"SELECT user_id FROM device_boots WHERE boot_id = {PH}", (boot_id,))
+        row = cur.fetchone()
+        if row is None:
+            now_dt = _now_wib_naive()
+            now_val: Any = now_dt if USE_POSTGRES else now_dt.strftime("%Y-%m-%d %H:%M:%S")
+            if USE_POSTGRES:
+                cur.execute(
+                    """
+                    INSERT INTO device_boots (boot_id, user_id, first_seen)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (boot_id) DO NOTHING
+                    """,
+                    (boot_id, user_id, now_val),
+                )
+            else:
+                cur.execute(
+                    "INSERT OR IGNORE INTO device_boots (boot_id, user_id, first_seen) VALUES (?, ?, ?)",
+                    (boot_id, user_id, now_val),
+                )
+            cur.execute(f"SELECT user_id FROM device_boots WHERE boot_id = {PH}", (boot_id,))
+            row = cur.fetchone()
+        owner_id = int(row["user_id"]) if row is not None else None
+        if owner_id is not None and owner_id != user_id:
+            result["passed"] = False
+            result["message"] = "boot_id sudah dipakai peserta lain (duplikat) — satu server/boot hanya untuk satu peserta."
+            meta["boot_duplicate"] = True
+        else:
+            result["message"] = "token cocok dan boot_id unik."
+            meta["boot_claimed"] = True
+
+
+def _get_lab_checks(cur, lab_id: int) -> list[dict[str, Any]]:
     cur.execute(
         f"""
-        SELECT step_id, status
-        FROM step_progress
+        SELECT id, lab_id, check_order, title, description, check_type, check_target, points
+        FROM lab_checks
+        WHERE lab_id = {PH}
+        ORDER BY check_order ASC, id ASC
+        """,
+        (lab_id,),
+    )
+    checks = rows_to_dicts(cur.fetchall())
+    for check in checks:
+        check["check_label"] = CHECK_TYPE_LABELS.get(check["check_type"], check["check_type"])
+    return checks
+
+
+def _compute_lab_progress(cur, lab_id: int, user_id: int) -> dict[str, Any]:
+    cur.execute(f"SELECT COUNT(*) AS cnt FROM lab_checks WHERE lab_id = {PH}", (lab_id,))
+    total_checks = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+    cur.execute(
+        f"""
+        SELECT passed_count, total_checks, score, total_points, created_at
+        FROM verifications
         WHERE lab_id = {PH} AND user_id = {PH}
+        ORDER BY passed_count DESC, created_at ASC, id ASC
+        LIMIT 1
         """,
         (lab_id, user_id),
     )
-    prog_map = {int(r["step_id"]): r["status"] for r in cur.fetchall()}
-
-    completed_count = sum(1 for s in steps if prog_map.get(int(s["id"])) == "PASSED")
-    earned_points = sum(int(s["points"] or 0) for s in steps if prog_map.get(int(s["id"])) == "PASSED")
-    progress_pct = round((completed_count / total_steps) * 100) if total_steps else 0
-    all_passed = total_steps > 0 and completed_count == total_steps
+    best = row_to_dict(cur.fetchone())
+    completed_count = min(int(best["passed_count"] or 0), total_checks) if best else 0
+    total_points = total_checks
+    earned_points = completed_count
+    progress_pct = round((completed_count / total_checks) * 100) if total_checks else 0
+    all_passed = total_checks > 0 and completed_count >= total_checks
     return {
-        "total_steps": total_steps,
+        "total_checks": total_checks,
+        "total_steps": total_checks,
         "completed_count": completed_count,
         "progress_pct": progress_pct,
         "total_points": total_points,
         "earned_points": earned_points,
         "all_passed": all_passed,
     }
+
+
+def _get_latest_verification(cur, lab_id: int, user_id: int) -> dict[str, Any] | None:
+    cur.execute(
+        f"""
+        SELECT id, user_id, lab_id, deployed_url, passed_count, total_checks, score, total_points,
+               boot_id, token_matched, created_at
+        FROM verifications
+        WHERE lab_id = {PH} AND user_id = {PH}
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+        """,
+        (lab_id, user_id),
+    )
+    verification = row_to_dict(cur.fetchone())
+    if not verification:
+        return None
+    verification["created_at"] = format_timestamp(verification.get("created_at"))
+    verification["token_matched"] = bool(verification.get("token_matched"))
+    cur.execute(
+        f"""
+        SELECT id, check_id, check_order, title, check_type, passed, points, http_status, message
+        FROM verification_results
+        WHERE verification_id = {PH}
+        ORDER BY check_order ASC, id ASC
+        """,
+        (verification["id"],),
+    )
+    results = rows_to_dicts(cur.fetchall())
+    for item in results:
+        item["passed"] = bool(item["passed"])
+    verification["results"] = results
+    verification["all_passed"] = bool(
+        verification["total_checks"] and verification["passed_count"] >= verification["total_checks"]
+    )
+    return verification
+
+
+def _leaderboard_rows(cur, lab_id: int) -> list[dict[str, Any]]:
+    non_admin_val: Any = False if USE_POSTGRES else 0
+    cur.execute(
+        f"""
+        SELECT v.id, v.user_id, v.passed_count, v.total_checks, v.score, v.total_points,
+               v.deployed_url, v.created_at, v.token_matched,
+               u.name AS user_name, u.email AS user_email, u.challenge_code
+        FROM verifications v
+        JOIN users u ON u.id = v.user_id
+        WHERE v.lab_id = {PH} AND u.is_admin = {PH}
+        ORDER BY v.created_at ASC, v.id ASC
+        """,
+        (lab_id, non_admin_val),
+    )
+    rows = rows_to_dicts(cur.fetchall())
+    best_by_user: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        uid = int(row["user_id"])
+        score = int(row["score"] or row["passed_count"] or 0)
+        current = best_by_user.get(uid)
+        if current is None:
+            best_by_user[uid] = row
+            continue
+        current_score = int(current["score"] or current["passed_count"] or 0)
+        if score > current_score:
+            best_by_user[uid] = row
+
+    def sort_key(row: dict[str, Any]):
+        ts = _parse_db_timestamp(row.get("created_at"))
+        score = int(row.get("score") or row.get("passed_count") or 0)
+        return (-score, ts or datetime.min, int(row["id"]))
+
+    ranked = sorted(best_by_user.values(), key=sort_key)
+    for index, row in enumerate(ranked, start=1):
+        row["rank"] = index
+        row["score"] = int(row.get("score") or row.get("passed_count") or 0)
+        row["passed_count"] = int(row.get("passed_count") or 0)
+        row["total_checks"] = int(row.get("total_checks") or 0)
+        row["total_points"] = int(row.get("total_points") or row.get("total_checks") or 0)
+        row["created_at"] = format_timestamp(row.get("created_at"))
+        row["user_name"] = row.get("user_name") or str(row.get("user_email", "")).split("@")[0]
+    return ranked
+
+
+def _get_user_rank(cur, user_id: int, lab_id: int) -> int | None:
+    for row in _leaderboard_rows(cur, lab_id):
+        if int(row["user_id"]) == int(user_id):
+            return int(row["rank"])
+    return None
 
 
 @asynccontextmanager
@@ -1307,7 +1729,7 @@ async def dashboard(request: Request):
 
 
 @app.get("/labs/{lab_id}", response_class=HTMLResponse)
-async def lab_detail(request: Request, lab_id: int, step: int | None = None):
+async def lab_detail(request: Request, lab_id: int):
     user = get_current_user(request)
     if not user:
         return RedirectResponse(url="/", status_code=303)
@@ -1326,52 +1748,27 @@ async def lab_detail(request: Request, lab_id: int, step: int | None = None):
             if not lab or (not bool(lab["is_published"]) and not user["is_admin"]):
                 raise HTTPException(status_code=404, detail="Lab not found.")
 
-            cur.execute(
-                f"""
-                SELECT id, lab_id, step_order, title, instructions, check_type, check_target, points
-                FROM lab_steps
-                WHERE lab_id = {PH}
-                ORDER BY step_order ASC, id ASC
-                """,
-                (lab_id,),
-            )
-            steps = rows_to_dicts(cur.fetchall())
+            checks = _get_lab_checks(cur, lab_id)
+            latest = _get_latest_verification(cur, lab_id, int(user["id"]))
+            rank = _get_user_rank(cur, int(user["id"]), lab_id) if latest else None
+            progress = _compute_lab_progress(cur, lab_id, int(user["id"]))
 
-            cur.execute(
-                f"""
-                SELECT step_id, status, notes, verified_at
-                FROM step_progress
-                WHERE lab_id = {PH} AND user_id = {PH}
-                """,
-                (lab_id, user["id"]),
-            )
-            progress_rows = rows_to_dicts(cur.fetchall())
-            progress_map = {int(r["step_id"]): r for r in progress_rows}
+    result_by_check: dict[int, dict[str, Any]] = {}
+    if latest:
+        for item in latest["results"]:
+            if item.get("check_id") is not None:
+                result_by_check[int(item["check_id"])] = item
+    for check in checks:
+        item = result_by_check.get(int(check["id"]))
+        check["initial_passed"] = item["passed"] if item else None
+        check["initial_message"] = item["message"] if item else ""
 
-    for s in steps:
-        p = progress_map.get(int(s["id"]))
-        s["status"] = p["status"] if p else "PENDING"
-        s["notes"] = p["notes"] if p else ""
-        s["verified_at"] = format_timestamp(p["verified_at"]) if p else ""
-        s["check_label"] = CHECK_TYPE_LABELS.get(s["check_type"], s["check_type"])
-
-    total_steps = len(steps)
-    completed_count = sum(1 for s in steps if s["status"] == "PASSED")
-    total_points = sum(int(s["points"] or 0) for s in steps)
-    earned_points = sum(int(s["points"] or 0) for s in steps if s["status"] == "PASSED")
-    progress_pct = round((completed_count / total_steps) * 100) if total_steps else 0
-    all_passed = total_steps > 0 and completed_count == total_steps
-
-    active_step_id = None
-    if step and any(int(s["id"]) == step for s in steps):
-        active_step_id = step
-    else:
-        for s in steps:
-            if s["status"] != "PASSED":
-                active_step_id = int(s["id"])
-                break
-        if active_step_id is None and steps:
-            active_step_id = int(steps[0]["id"])
+    cooldown_remaining = 0
+    if latest:
+        last_dt = _parse_db_timestamp(latest.get("created_at"))
+        if last_dt is not None:
+            elapsed = (_now_wib_naive() - last_dt).total_seconds()
+            cooldown_remaining = max(0, int(RATE_LIMIT_SECONDS - elapsed))
 
     return templates.TemplateResponse(
         request=request,
@@ -1379,23 +1776,24 @@ async def lab_detail(request: Request, lab_id: int, step: int | None = None):
         context={
             "user": user,
             "lab": lab,
-            "steps": steps,
-            "active_step_id": active_step_id,
-            "progress": {
-                "total_steps": total_steps,
-                "completed_count": completed_count,
-                "progress_pct": progress_pct,
-                "total_points": total_points,
-                "earned_points": earned_points,
-                "all_passed": all_passed,
-            },
+            "checks": checks,
+            "latest_verification": latest,
+            "rank": rank,
+            "progress": progress,
+            "cooldown_remaining": cooldown_remaining,
+            "turnstile_site_key": TURNSTILE_SITE_KEY,
             "flash": pop_flash(request),
         },
     )
 
 
-@app.post("/labs/{lab_id}/steps/{step_id}/check")
-async def check_lab_step(request: Request, lab_id: int, step_id: int):
+@app.post("/labs/{lab_id}/verify")
+async def verify_lab(
+    request: Request,
+    lab_id: int,
+    deployed_url: str = Form(""),
+    cf_turnstile_response: str = Form("", alias="cf-turnstile-response"),
+):
     user = get_current_user(request)
     wants_json = "application/json" in request.headers.get("accept", "") or request.headers.get("x-requested-with") == "fetch"
     if not user:
@@ -1403,88 +1801,252 @@ async def check_lab_step(request: Request, lab_id: int, step_id: int):
             return JSONResponse({"error": "Authentication required."}, status_code=401)
         return RedirectResponse(url="/", status_code=303)
 
+    def fail(message: str, status_code: int = 400, retry_after: int = 0):
+        if wants_json:
+            payload: dict[str, Any] = {"error": message}
+            if retry_after:
+                payload["retry_after"] = retry_after
+            return JSONResponse(payload, status_code=status_code)
+        set_flash(request, "error", message)
+        return RedirectResponse(url=f"/labs/{lab_id}", status_code=303)
+
     with get_conn() as conn:
         with get_cursor(conn) as cur:
-            cur.execute(
-                f"SELECT id, is_published FROM labs WHERE id = {PH}",
-                (lab_id,),
-            )
+            cur.execute(f"SELECT id, is_published, title FROM labs WHERE id = {PH}", (lab_id,))
             lab = row_to_dict(cur.fetchone())
             if not lab or (not bool(lab["is_published"]) and not user["is_admin"]):
                 raise HTTPException(status_code=404, detail="Lab not found.")
-
+            checks = _get_lab_checks(cur, lab_id)
             cur.execute(
                 f"""
-                SELECT id, lab_id, step_order, title, check_type, check_target, points
-                FROM lab_steps
-                WHERE id = {PH} AND lab_id = {PH}
+                SELECT created_at
+                FROM verifications
+                WHERE lab_id = {PH} AND user_id = {PH}
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
                 """,
-                (step_id, lab_id),
+                (lab_id, int(user["id"])),
             )
-            step_row = row_to_dict(cur.fetchone())
-            if not step_row:
-                raise HTTPException(status_code=404, detail="Lab step not found.")
+            last_row = row_to_dict(cur.fetchone())
 
-    result = await run_step_check(
-        deployed_url=(user.get("deployed_url") or "").strip(),
+    if not checks:
+        return fail("Lab ini belum memiliki kategori verifikasi.", 400)
+
+    if last_row is not None:
+        last_dt = _parse_db_timestamp(last_row.get("created_at"))
+        if last_dt is not None:
+            elapsed = (_now_wib_naive() - last_dt).total_seconds()
+            remaining = int(RATE_LIMIT_SECONDS - elapsed)
+            if remaining > 0:
+                return fail(
+                    f"Rate limit aktif. Tunggu {_format_retry_after(remaining)} sebelum submit ulang.",
+                    429,
+                    remaining,
+                )
+
+    if not await verify_turnstile(cf_turnstile_response):
+        return fail("Verifikasi keamanan Cloudflare Turnstile gagal. Silakan centang ulang.", 403)
+
+    target_url = (user.get("deployed_url") or "").strip()
+    if deployed_url.strip():
+        try:
+            target_url = normalize_url(deployed_url)
+        except ValueError as exc:
+            return fail(str(exc), 400)
+        with get_conn() as conn:
+            with get_cursor(conn) as cur:
+                cur.execute(
+                    f"UPDATE users SET deployed_url = {PH} WHERE id = {PH}",
+                    (target_url, int(user["id"])),
+                )
+            conn.commit()
+    if not target_url:
+        return fail("Masukkan dan simpan Deployed URL terlebih dahulu.", 400)
+
+    results = await run_all_checks(
+        deployed_url=target_url,
         challenge_code=user["challenge_code"],
-        check_type=step_row["check_type"],
-        check_target=step_row["check_target"],
+        checks=checks,
     )
 
-    cf_val: Any = result["cf_detected"] if USE_POSTGRES else int(result["cf_detected"])
-    code_val: Any = result["code_matched"] if USE_POSTGRES else int(result["code_matched"])
+    boot_id = ""
+    token_matched = False
+    for item in results:
+        if item.get("check_type") == "status_token_boot":
+            meta = item.get("meta") or {}
+            boot_id = str(meta.get("boot_id") or "")
+            token_matched = bool(meta.get("token_matched"))
+
+    now_dt = _now_wib_naive()
+    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+    now_val: Any = now_dt if USE_POSTGRES else now_str
+    total_checks = len(results)
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
-            verified_at = _upsert_step_progress(
-                cur,
-                int(user["id"]),
-                lab_id,
-                step_id,
-                result["status"],
-                result["notes"],
-            )
-            cur.execute(
-                f"""
-                INSERT INTO submissions
-                    (user_id, lab_id, step_id, deployed_url, github_url, status, http_status,
-                     cloudflare_detected, challenge_matched, notes)
-                VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH})
-                """,
-                (
-                    int(user["id"]),
-                    lab_id,
-                    step_id,
-                    user.get("deployed_url") or "",
-                    "",
-                    result["status"],
-                    result["http_status"],
-                    cf_val,
-                    code_val,
-                    f"[{step_row['title']}] {result['notes']}",
-                ),
-            )
-            progress = _compute_lab_progress(cur, lab_id, int(user["id"]))
+            _apply_boot_uniqueness(cur, int(user["id"]), results)
+            passed_count = sum(1 for item in results if item.get("passed"))
+            token_val: Any = token_matched if USE_POSTGRES else int(token_matched)
+            if USE_POSTGRES:
+                cur.execute(
+                    """
+                    INSERT INTO verifications
+                        (user_id, lab_id, deployed_url, passed_count, total_checks, score, total_points,
+                         boot_id, token_matched, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (
+                        int(user["id"]),
+                        lab_id,
+                        target_url,
+                        passed_count,
+                        total_checks,
+                        passed_count,
+                        total_checks,
+                        boot_id or None,
+                        token_val,
+                        now_val,
+                    ),
+                )
+                verification_id = int(cur.fetchone()["id"])
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO verifications
+                        (user_id, lab_id, deployed_url, passed_count, total_checks, score, total_points,
+                         boot_id, token_matched, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        int(user["id"]),
+                        lab_id,
+                        target_url,
+                        passed_count,
+                        total_checks,
+                        passed_count,
+                        total_checks,
+                        boot_id or None,
+                        token_val,
+                        now_val,
+                    ),
+                )
+                verification_id = int(cur.lastrowid)
+
+            for item in results:
+                passed_val: Any = item["passed"] if USE_POSTGRES else int(item["passed"])
+                cur.execute(
+                    f"""
+                    INSERT INTO verification_results
+                        (verification_id, check_id, check_order, title, check_type, passed, points,
+                         http_status, message, created_at)
+                    VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH})
+                    """,
+                    (
+                        verification_id,
+                        item.get("check_id"),
+                        item["check_order"],
+                        item["title"],
+                        item["check_type"],
+                        passed_val,
+                        int(item.get("points") or 1),
+                        item.get("http_status"),
+                        item.get("message") or "",
+                        now_val,
+                    ),
+                )
+            rank = _get_user_rank(cur, int(user["id"]), lab_id)
         conn.commit()
+
+    all_passed = total_checks > 0 and passed_count == total_checks
+    next_allowed_dt = now_dt + timedelta(seconds=RATE_LIMIT_SECONDS)
+    next_allowed_at = next_allowed_dt.strftime("%Y-%m-%d %H:%M:%S")
+    response_results = [
+        {
+            "check_id": item.get("check_id"),
+            "check_order": item["check_order"],
+            "title": item["title"],
+            "check_type": item["check_type"],
+            "passed": bool(item["passed"]),
+            "points": int(item.get("points") or 1),
+            "http_status": item.get("http_status"),
+            "message": item.get("message") or "",
+        }
+        for item in results
+    ]
 
     if wants_json:
         return JSONResponse(
             {
-                "step_id": step_id,
-                "status": result["status"],
-                "notes": result["notes"],
-                "verified_at": verified_at,
-                **progress,
+                "verification_id": verification_id,
+                "status": "COMPLETED",
+                "passed_count": passed_count,
+                "total_checks": total_checks,
+                "score": passed_count,
+                "total_points": total_checks,
+                "rank": rank,
+                "results": response_results,
+                "submitted_at": now_str,
+                "next_allowed_at": next_allowed_at,
+                "cooldown_seconds": RATE_LIMIT_SECONDS,
+                "stamp": "shipcheck" if all_passed else "needs work",
             }
         )
 
     set_flash(
         request,
-        "success" if result["status"] == "PASSED" else "error",
-        f"Step {step_row['step_order']} ({step_row['title']}): {result['status']} — {result['notes']}",
+        "success" if all_passed else "error",
+        f"Verifikasi selesai: {passed_count}/{total_checks} lolos" + (f" • Rank #{rank}" if rank else "") + ".",
     )
-    return RedirectResponse(url=f"/labs/{lab_id}?step={step_id}", status_code=303)
+    return RedirectResponse(url=f"/labs/{lab_id}", status_code=303)
+
+
+@app.get("/leaderboard", response_class=HTMLResponse)
+async def leaderboard(request: Request, lab_id: int | None = None):
+    user = get_current_user(request)
+    pub_val: Any = True if USE_POSTGRES else 1
+    with get_conn() as conn:
+        with get_cursor(conn) as cur:
+            cur.execute(
+                f"""
+                SELECT id, title, description, difficulty, duration_minutes
+                FROM labs
+                WHERE is_published = {PH}
+                ORDER BY id ASC
+                """,
+                (pub_val,),
+            )
+            labs = rows_to_dicts(cur.fetchall())
+
+            selected_lab_id = None
+            if labs:
+                if lab_id is not None and any(int(lab["id"]) == lab_id for lab in labs):
+                    selected_lab_id = lab_id
+                else:
+                    selected_lab_id = int(labs[0]["id"])
+
+            selected_lab = None
+            total_checks = 0
+            rows: list[dict[str, Any]] = []
+            if selected_lab_id is not None:
+                selected_lab = next((lab for lab in labs if int(lab["id"]) == selected_lab_id), None)
+                cur.execute(f"SELECT COUNT(*) AS cnt FROM lab_checks WHERE lab_id = {PH}", (selected_lab_id,))
+                total_checks = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
+                rows = _leaderboard_rows(cur, selected_lab_id)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="leaderboard.html",
+        context={
+            "user": user,
+            "labs": labs,
+            "selected_lab_id": selected_lab_id,
+            "selected_lab": selected_lab,
+            "rows": rows,
+            "total_checks": total_checks,
+            "flash": pop_flash(request),
+        },
+    )
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -1522,74 +2084,103 @@ async def admin_panel(request: Request, tab: str = "overview", lab_id: int | Non
 
             cur.execute(
                 """
-                SELECT id, lab_id, step_order, title, instructions, check_type, check_target, points
-                FROM lab_steps
-                ORDER BY lab_id ASC, step_order ASC, id ASC
+                SELECT id, lab_id, check_order, title, description, check_type, check_target, points
+                FROM lab_checks
+                ORDER BY lab_id ASC, check_order ASC, id ASC
                 """
             )
-            all_steps = rows_to_dicts(cur.fetchall())
+            all_checks = rows_to_dicts(cur.fetchall())
 
-            steps_by_lab: dict[int, list[dict[str, Any]]] = {}
-            for st in all_steps:
-                st["check_label"] = CHECK_TYPE_LABELS.get(st["check_type"], st["check_type"])
-                steps_by_lab.setdefault(int(st["lab_id"]), []).append(st)
+            checks_by_lab: dict[int, list[dict[str, Any]]] = {}
+            for ch in all_checks:
+                ch["check_label"] = CHECK_TYPE_LABELS.get(ch["check_type"], ch["check_type"])
+                checks_by_lab.setdefault(int(ch["lab_id"]), []).append(ch)
 
             for lab in labs:
                 lab["is_published"] = bool(lab["is_published"])
-                lab["steps"] = steps_by_lab.get(int(lab["id"]), [])
-                lab["total_points"] = sum(int(s["points"] or 0) for s in lab["steps"])
+                lab["checks"] = checks_by_lab.get(int(lab["id"]), [])
+                lab["steps"] = lab["checks"]
+                lab["total_points"] = len(lab["checks"])
 
             published_labs = [l for l in labs if l["is_published"]]
 
-            cur.execute("SELECT user_id, lab_id, step_id, status FROM step_progress")
-            progress_rows = rows_to_dicts(cur.fetchall())
-            passed_by_user_lab: dict[tuple[int, int], int] = {}
-            for pr in progress_rows:
-                if pr["status"] == "PASSED":
-                    key = (int(pr["user_id"]), int(pr["lab_id"]))
-                    passed_by_user_lab[key] = passed_by_user_lab.get(key, 0) + 1
+            cur.execute(
+                """
+                SELECT user_id, lab_id, passed_count, total_checks, score, total_points, created_at
+                FROM verifications
+                ORDER BY created_at ASC, id ASC
+                """
+            )
+            verification_rows = rows_to_dicts(cur.fetchall())
+            best_by_user_lab: dict[tuple[int, int], dict[str, Any]] = {}
+            has_verification: set[tuple[int, int]] = set()
+            for vr in verification_rows:
+                if vr["lab_id"] is None:
+                    continue
+                key = (int(vr["user_id"]), int(vr["lab_id"]))
+                has_verification.add(key)
+                current_best = best_by_user_lab.get(key)
+                if current_best is None or int(vr["passed_count"] or 0) > int(current_best["passed_count"] or 0):
+                    best_by_user_lab[key] = vr
 
             passed_participant_ids: set[int] = set()
             for p in participants:
                 uid = int(p["id"])
                 labs_done = 0
-                steps_done = 0
-                total_steps_all_labs = 0
+                checks_done = 0
+                total_checks_all_labs = 0
+                any_run = False
                 for lab in published_labs:
                     lid = int(lab["id"])
-                    lab_step_count = len(lab["steps"])
-                    user_done = passed_by_user_lab.get((uid, lid), 0)
-                    steps_done += min(user_done, lab_step_count)
-                    total_steps_all_labs += lab_step_count
-                    if lab_step_count > 0 and user_done >= lab_step_count:
+                    lab_check_count = len(lab["checks"])
+                    best = best_by_user_lab.get((uid, lid))
+                    user_done = min(int(best["passed_count"] or 0), lab_check_count) if best else 0
+                    checks_done += user_done
+                    total_checks_all_labs += lab_check_count
+                    if (uid, lid) in has_verification:
+                        any_run = True
+                    if lab_check_count > 0 and user_done >= lab_check_count:
                         labs_done += 1
                         passed_participant_ids.add(uid)
                 p["labs_done"] = labs_done
                 p["total_labs"] = len(published_labs)
-                p["steps_done"] = steps_done
-                p["total_steps"] = total_steps_all_labs
+                p["checks_done"] = checks_done
+                p["total_checks"] = total_checks_all_labs
+                p["steps_done"] = checks_done
+                p["total_steps"] = total_checks_all_labs
                 if labs_done > 0:
                     p["overall_status"] = "PASSED"
-                elif steps_done > 0:
+                elif checks_done > 0 or any_run:
                     p["overall_status"] = "IN PROGRESS"
                 else:
                     p["overall_status"] = "NOT STARTED"
 
             cur.execute(
                 """
-                SELECT s.id, s.deployed_url, s.status, s.http_status, s.cloudflare_detected,
-                       s.challenge_matched, s.notes, s.checked_at,
+                SELECT v.id, v.deployed_url, v.passed_count, v.total_checks, v.score, v.total_points,
+                       v.created_at,
                        u.name AS user_name, u.email AS user_email, u.challenge_code,
-                       l.title AS lab_title, ls.title AS step_title, ls.step_order
-                FROM submissions s
-                JOIN users u ON u.id = s.user_id
-                LEFT JOIN labs l ON l.id = s.lab_id
-                LEFT JOIN lab_steps ls ON ls.id = s.step_id
-                ORDER BY s.checked_at DESC, s.id DESC
+                       l.title AS lab_title
+                FROM verifications v
+                JOIN users u ON u.id = v.user_id
+                LEFT JOIN labs l ON l.id = v.lab_id
+                ORDER BY v.created_at DESC, v.id DESC
                 LIMIT 500
                 """
             )
             history = rows_to_dicts(cur.fetchall())
+            for h in history:
+                total_c = int(h.get("total_checks") or 0)
+                passed_c = int(h.get("passed_count") or 0)
+                h["status"] = "PASSED" if (total_c > 0 and passed_c >= total_c) else "FAILED"
+                h["notes"] = f"{passed_c}/{total_c} checks passed • {h.get('score', 0)}/{h.get('total_points', total_c)} pts"
+                h["checked_at"] = h.get("created_at")
+                h["lab_title"] = h.get("lab_title") or "Deleted Lab"
+                h["step_title"] = None
+                h["step_order"] = None
+
+            cur.execute("SELECT COUNT(*) AS cnt FROM verifications")
+            total_verifications = int((cur.fetchone() or {"cnt": 0})["cnt"] or 0)
 
     selected_lab_id = 0
     if labs:
@@ -1614,7 +2205,7 @@ async def admin_panel(request: Request, tab: str = "overview", lab_id: int | Non
                 "total_participants": len(participants),
                 "total_passed_participants": len(passed_participant_ids),
                 "active_labs": len(published_labs),
-                "total_submissions": len(history),
+                "total_submissions": total_verifications,
             },
             "db_mode": "PostgreSQL (Neon)" if USE_POSTGRES else "SQLite (local)",
             "google_oauth_enabled": GOOGLE_OAUTH_ENABLED,
@@ -1748,26 +2339,31 @@ async def admin_delete_lab(request: Request, lab_id: int):
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
+            cur.execute(
+                f"DELETE FROM verification_results WHERE verification_id IN (SELECT id FROM verifications WHERE lab_id = {PH})",
+                (lab_id,),
+            )
+            cur.execute(f"DELETE FROM verifications WHERE lab_id = {PH}", (lab_id,))
+            cur.execute(f"DELETE FROM lab_checks WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"UPDATE submissions SET lab_id = NULL, step_id = NULL WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"DELETE FROM step_progress WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"DELETE FROM lab_steps WHERE lab_id = {PH}", (lab_id,))
             cur.execute(f"DELETE FROM labs WHERE id = {PH}", (lab_id,))
         conn.commit()
 
-    set_flash(request, "success", "Lab along with its steps and progress records has been deleted.")
+    set_flash(request, "success", "Lab along with its checks, verifications, and progress records has been deleted.")
     return RedirectResponse(url="/admin?tab=labs", status_code=303)
 
 
-@app.post("/admin/labs/{lab_id}/steps")
-async def admin_create_step(
+@app.post("/admin/labs/{lab_id}/checks")
+async def admin_create_check(
     request: Request,
     lab_id: int,
-    step_order: int = Form(1),
+    check_order: int = Form(1),
     title: str = Form(...),
-    instructions: str = Form(""),
-    check_type: str = Form("manual_confirm"),
+    description: str = Form(""),
+    check_type: str = Form("http_200"),
     check_target: str = Form(""),
-    points: int = Form(10),
 ):
     user = get_current_user(request)
     if not user or not user["is_admin"]:
@@ -1775,12 +2371,11 @@ async def admin_create_step(
 
     clean_title = title.strip()
     if not clean_title:
-        set_flash(request, "error", "Step title is required.")
+        set_flash(request, "error", "Check title is required.")
         return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
-    clean_check = check_type if check_type in VALID_CHECK_TYPES else "manual_confirm"
-    clean_order = max(1, int(step_order or 1))
-    clean_points = max(1, min(1000, int(points or 10)))
+    clean_check = check_type if check_type in VALID_CHECK_TYPES else "http_200"
+    clean_order = max(1, int(check_order or 1))
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
@@ -1789,28 +2384,27 @@ async def admin_create_step(
                 raise HTTPException(status_code=404, detail="Lab not found.")
             cur.execute(
                 f"""
-                INSERT INTO lab_steps (lab_id, step_order, title, instructions, check_type, check_target, points)
+                INSERT INTO lab_checks (lab_id, check_order, title, description, check_type, check_target, points)
                 VALUES ({PH}, {PH}, {PH}, {PH}, {PH}, {PH}, {PH})
                 """,
-                (lab_id, clean_order, clean_title, instructions.strip(), clean_check, check_target.strip(), clean_points),
+                (lab_id, clean_order, clean_title, description.strip(), clean_check, check_target.strip(), 1),
             )
         conn.commit()
 
-    set_flash(request, "success", f"Step '{clean_title}' added.")
+    set_flash(request, "success", f"Check '{clean_title}' added.")
     return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
-@app.post("/admin/labs/{lab_id}/steps/{step_id}/edit")
-async def admin_edit_step(
+@app.post("/admin/labs/{lab_id}/checks/{check_id}/edit")
+async def admin_edit_check(
     request: Request,
     lab_id: int,
-    step_id: int,
-    step_order: int = Form(1),
+    check_id: int,
+    check_order: int = Form(1),
     title: str = Form(...),
-    instructions: str = Form(""),
-    check_type: str = Form("manual_confirm"),
+    description: str = Form(""),
+    check_type: str = Form("http_200"),
     check_target: str = Form(""),
-    points: int = Form(10),
 ):
     user = get_current_user(request)
     if not user or not user["is_admin"]:
@@ -1818,59 +2412,59 @@ async def admin_edit_step(
 
     clean_title = title.strip()
     if not clean_title:
-        set_flash(request, "error", "Step title is required.")
+        set_flash(request, "error", "Check title is required.")
         return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
-    clean_check = check_type if check_type in VALID_CHECK_TYPES else "manual_confirm"
-    clean_order = max(1, int(step_order or 1))
-    clean_points = max(1, min(1000, int(points or 10)))
+    clean_check = check_type if check_type in VALID_CHECK_TYPES else "http_200"
+    clean_order = max(1, int(check_order or 1))
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
             cur.execute(
-                f"SELECT id FROM lab_steps WHERE id = {PH} AND lab_id = {PH}",
-                (step_id, lab_id),
+                f"SELECT id FROM lab_checks WHERE id = {PH} AND lab_id = {PH}",
+                (check_id, lab_id),
             )
             if cur.fetchone() is None:
-                raise HTTPException(status_code=404, detail="Step not found.")
+                raise HTTPException(status_code=404, detail="Check not found.")
             cur.execute(
                 f"""
-                UPDATE lab_steps
-                SET step_order = {PH}, title = {PH}, instructions = {PH},
+                UPDATE lab_checks
+                SET check_order = {PH}, title = {PH}, description = {PH},
                     check_type = {PH}, check_target = {PH}, points = {PH}
                 WHERE id = {PH} AND lab_id = {PH}
                 """,
                 (
                     clean_order,
                     clean_title,
-                    instructions.strip(),
+                    description.strip(),
                     clean_check,
                     check_target.strip(),
-                    clean_points,
-                    step_id,
+                    1,
+                    check_id,
                     lab_id,
                 ),
             )
         conn.commit()
 
-    set_flash(request, "success", f"Langkah '{clean_title}' berhasil diperbarui.")
+    set_flash(request, "success", f"Check '{clean_title}' berhasil diperbarui.")
     return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
-@app.post("/admin/labs/{lab_id}/steps/{step_id}/delete")
-async def admin_delete_step(request: Request, lab_id: int, step_id: int):
+@app.post("/admin/labs/{lab_id}/checks/{check_id}/delete")
+async def admin_delete_check(request: Request, lab_id: int, check_id: int):
     user = get_current_user(request)
     if not user or not user["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
 
     with get_conn() as conn:
         with get_cursor(conn) as cur:
-            cur.execute(f"UPDATE submissions SET step_id = NULL WHERE step_id = {PH}", (step_id,))
-            cur.execute(f"DELETE FROM step_progress WHERE step_id = {PH} AND lab_id = {PH}", (step_id, lab_id))
-            cur.execute(f"DELETE FROM lab_steps WHERE id = {PH} AND lab_id = {PH}", (step_id, lab_id))
+            cur.execute(
+                f"DELETE FROM lab_checks WHERE id = {PH} AND lab_id = {PH}",
+                (check_id, lab_id),
+            )
         conn.commit()
 
-    set_flash(request, "success", "Step deleted.")
+    set_flash(request, "success", "Check deleted.")
     return RedirectResponse(url=f"/admin?tab=labs&lab_id={lab_id}", status_code=303)
 
 
@@ -1886,15 +2480,16 @@ async def admin_export_csv(request: Request):
         with get_cursor(conn) as cur:
             cur.execute(
                 """
-                SELECT s.id, u.name AS user_name, u.email AS user_email, u.challenge_code,
-                       l.title AS lab_title, ls.step_order, ls.title AS step_title,
-                       s.deployed_url, s.status, s.http_status, s.cloudflare_detected,
-                       s.challenge_matched, s.notes, s.checked_at
-                FROM submissions s
-                JOIN users u ON u.id = s.user_id
-                LEFT JOIN labs l ON l.id = s.lab_id
-                LEFT JOIN lab_steps ls ON ls.id = s.step_id
-                ORDER BY s.checked_at DESC, s.id DESC
+                SELECT vr.id, v.id AS verification_id, v.score, v.total_checks,
+                       u.name AS user_name, u.email AS user_email, u.challenge_code,
+                       l.title AS lab_title, vr.check_order, vr.title AS check_title, vr.check_type,
+                       vr.passed, vr.points, vr.http_status, vr.message,
+                       v.created_at AS verified_at
+                FROM verification_results vr
+                JOIN verifications v ON v.id = vr.verification_id
+                JOIN users u ON u.id = v.user_id
+                LEFT JOIN labs l ON l.id = v.lab_id
+                ORDER BY v.created_at DESC, v.id DESC, vr.check_order ASC, vr.id ASC
                 """
             )
             rows = rows_to_dicts(cur.fetchall())
@@ -1904,18 +2499,20 @@ async def admin_export_csv(request: Request):
     writer.writerow(
         [
             "ID",
+            "Verification ID",
             "Name",
             "Email",
             "Challenge Code",
             "Lab",
-            "Step Order",
-            "Step Title",
-            "Deployed URL",
-            "Status",
+            "Score",
+            "Total Checks",
+            "Check Order",
+            "Check Title",
+            "Check Type",
+            "Passed",
+            "Points",
             "HTTP Status",
-            "Cloudflare Edge",
-            "Challenge Matched",
-            "Notes",
+            "Message",
             "Verified At",
         ]
     )
@@ -1923,19 +2520,21 @@ async def admin_export_csv(request: Request):
         writer.writerow(
             [
                 r["id"],
+                r["verification_id"],
                 csv_safe(r["user_name"]),
                 csv_safe(r["user_email"]),
                 csv_safe(r["challenge_code"]),
                 csv_safe(r["lab_title"] or ""),
-                "" if r["step_order"] is None else r["step_order"],
-                csv_safe(r["step_title"] or ""),
-                csv_safe(r["deployed_url"]),
-                csv_safe(r["status"]),
+                r["score"],
+                r["total_checks"],
+                r["check_order"],
+                csv_safe(r["check_title"]),
+                csv_safe(r["check_type"]),
+                "YES" if r["passed"] else "NO",
+                r["points"],
                 "" if r["http_status"] is None else r["http_status"],
-                "YES" if r["cloudflare_detected"] else "NO",
-                "YES" if r["challenge_matched"] else "NO",
-                csv_safe(r["notes"]),
-                format_timestamp(r["checked_at"]),
+                csv_safe(r["message"]),
+                format_timestamp(r["verified_at"]),
             ]
         )
 
@@ -1943,5 +2542,5 @@ async def admin_export_csv(request: Request):
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="gdgoc-pens-labs-report.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="gdgoc-pens-verification-report.csv"'},
     )
