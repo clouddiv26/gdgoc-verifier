@@ -112,45 +112,21 @@
         <table class="min-w-full divide-y divide-slate-200/80 text-left text-sm">
           <thead class="bg-slate-50/90 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             <tr>
-              <th class="px-5 py-3">Rank</th>
-              <th class="px-5 py-3">Peserta</th>
+              <th class="px-5 py-3">Nama</th>
               <th class="px-5 py-3">Score</th>
-              <th class="px-5 py-3">Waktu Pengumpulan</th>
-              <th class="px-5 py-3">URL</th>
+              <th class="px-5 py-3">Waktu</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100">
             {% for row in rows %}
             <tr class="transition hover:bg-slate-50/70 {% if user and row.user_id == user.id %}bg-emerald-50/40{% endif %}">
-              <td class="whitespace-nowrap px-5 py-3.5">
-                {% if row.rank == 1 %}
-                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 font-mono text-sm font-extrabold text-amber-800">#1</span>
-                {% elif row.rank == 2 %}
-                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 font-mono text-sm font-extrabold text-slate-700">#2</span>
-                {% elif row.rank == 3 %}
-                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-orange-100 font-mono text-sm font-extrabold text-orange-800">#3</span>
-                {% else %}
-                <span class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-50 font-mono text-xs font-bold text-slate-500">#{{ row.rank }}</span>
-                {% endif %}
-              </td>
               <td class="px-5 py-3.5">
                 <div class="text-sm font-bold text-slate-900">{{ row.user_name }}</div>
-                <div class="font-mono text-[11px] text-slate-500">{{ row.challenge_code }}</div>
               </td>
               <td class="whitespace-nowrap px-5 py-3.5">
-                <span class="font-mono text-sm font-extrabold text-emerald-700">{{ row.passed_count }}/{{ row.total_checks }}</span>
-                <span class="ml-1 text-[11px] font-semibold text-slate-400">({{ row.score }} pts)</span>
+                <span class="font-mono text-sm font-extrabold text-emerald-700">{{ row.score }}/{{ row.total_checks }}</span>
               </td>
               <td class="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-500">{{ row.created_at }}</td>
-              <td class="px-5 py-3.5">
-                {% if row.deployed_url %}
-                <a href="{{ row.deployed_url }}" target="_blank" rel="noopener noreferrer" class="block max-w-[220px] truncate font-mono text-xs font-semibold text-emerald-700 hover:underline">
-                  {{ row.deployed_url }}
-                </a>
-                {% else %}
-                <span class="text-xs text-slate-400">-</span>
-                {% endif %}
-              </td>
             </tr>
             {% endfor %}
           </tbody>
